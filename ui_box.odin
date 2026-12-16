@@ -40,10 +40,8 @@ UI_Box_Data::struct{
 delete_ui_box::proc(hd:UI_Box_Handle)->(found:bool){
 	box,ok:=get_ui_box(hd)
 	if ok{
-		if inspector.fields != nil{
-			delete(inspector.fields)
-			delete(inspector.parent_history)
-		}
+		delete(box.inspector.fields)
+		delete(box.inspector.parent_history)
 	}
 	found, _ = hm.remove(&s.ui.boxes,hd)
 	return

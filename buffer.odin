@@ -38,9 +38,9 @@ Buffer_Types::enum{
 	no_tranfer_buff,
 }
 
-init_buffer::proc(buff:^Generic_Buffer,len:int,size:int,type:Buffer_Types = .dynamic_buff){
+init_buffer::proc(buff:^Generic_Buffer,len:int,size:int,type:Buffer_Types = .dynamic_buff,allocator:=context.allocator){
 	buff.type = type
-	byt.buffer_init_allocator(&buff.buffer,len,size)
+	byt.buffer_init_allocator(&buff.buffer,len,size,allocator)
 }
 
 clear_buffer::proc(buff:^Generic_Buffer){
@@ -48,15 +48,20 @@ clear_buffer::proc(buff:^Generic_Buffer){
 }
 
 delete_buffer::proc(buff:^Generic_Buffer){
-	byt.buffer_destroy(&buff.buffer)
+	if buff == nil{
+		log.log(.Warning,"delete_buffer failed Generic_Buffer == nil")
+		return
+	}
+	if buff.type !=.static_buff{
+		byt.buffer_destroy(&buff.buffer)
+	}
 }
 
 buffer_write_slice::proc(buff:^Generic_Buffer, slice: $S/[]$T, loc := #caller_location)->(n: int, err: io.Error){
 	old_cap := cap(buff.buffer.buf)
 	n, err = byt.buffer_write_slice(&buff.buffer, slice ,loc)
-	if buff.type == .static_buff{
-		cap := cap(buff.buffer.buf)
-		assert(cap != old_cap, fmt.tprint("atemt to grow static_buff",loc))
+	if buff.type == .static_buff {
+	    assert(cap(buff.buffer.buf) == old_cap, fmt.tprint("attempt to grow static_buff", loc))
 	}
 	return n, err
 }
@@ -105,11 +110,7 @@ free_list_free :: proc(
     loc:= #caller_location,
 ) {
     assert(f.size > 0, "free_list is not initialised")
-    assert(
-        range_to_free.start <= f.size &&
-        range_to_free.count <= f.size - range_to_free.start,
-        "Free_List: range outside of list",
-    )
+    assert(range_to_free.start <= f.size &&range_to_free.count <= f.size - range_to_free.start,"Free_List: range outside of list",)
 
     if range_to_free.count == 0 {
         return

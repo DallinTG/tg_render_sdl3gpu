@@ -8,6 +8,7 @@ import tg"../../../tg_render_sdl3gpu"
 import sdl "vendor:sdl3"
 import "core:log"
 import "core:mem"
+import vir"core:mem/virtual"
 import "core:hash"
 import "core:c"
 import "core:fmt"
@@ -41,6 +42,7 @@ Game::struct{
 	material_reg:	Material_Reg,
 	block_model_reg:Block_Model_Reg,
 	all_block_models:[dynamic]Model_Data,
+	all_sub_modles: [dynamic]Model_Data_Range,
 	all_face_data:[dynamic]Face_Data,
 	texture_facees:	tg.Indexed_GPU_Data,
 	geometry_facees:tg.Indexed_GPU_Data,
@@ -106,6 +108,8 @@ Game::struct{
 	skybox_generate_frag_shader:tg.Shader_Handle,
 	skybox_display_frag_shader:tg.Shader_Handle,
 
+	string_arena_raw:mem.Dynamic_Arena,
+	string_arena:mem.Allocator,
 }
 
 Game_Info::struct{
@@ -149,16 +153,6 @@ init::proc(){
 	init_rendering_thread()
 	init_chunker_thread()
 	// s.ind_cmd_buff = tg.init_face_indirect_buffers()
-
-	assert(ctm_47_tile_index(0x00) == 0)   // No neighbors
-	assert(ctm_47_tile_index(0x01) == 3)   // Left
-	assert(ctm_47_tile_index(0x04) == 12)  // Down
-	assert(ctm_47_tile_index(0x10) == 1)   // Right
-	assert(ctm_47_tile_index(0x40) == 36)  // Up
-	assert(ctm_47_tile_index(0xFF) == 26)  // All neighbors
-	assert(ctm_47_tile_index(0x55) == 46)  // All cardinals, no diagonals
-
-
 }
 
 
@@ -169,19 +163,6 @@ main :: proc(){
 	defer tg.end_tracking_allocator(&tracking_allocator)
 	tg.name_thread("Main")
 
-
-
-	// spall_ctx = spall.context_create("trace_test.spall")
-	// defer spall.context_destroy(&spall_ctx)
-
-	// buffer_backing := make([]u8, spall.BUFFER_DEFAULT_SIZE)
-	// defer delete(buffer_backing)
-
-	// spall_buffer = spall.buffer_create(buffer_backing, u32(sync.current_thread_id()))
-	// defer spall.buffer_destroy(&spall_ctx, &spall_buffer)
-
-	// spall.SCOPED_EVENT(&spall_ctx, &spall_buffer, #procedure)
-
 	g = new(Game)
 	s=tg.init(init_settings=tg.DF_VULKIN_ONLY_INIT_SETTINGS)
 	
@@ -190,8 +171,6 @@ main :: proc(){
 	g.cam = tg.create_camera(type = .perspective)
 	g.cam.step_size = CHUNK_SIZE
 	g.cam_ui = tg.create_camera(type = .orthographic)
-
-	
 
 	g.vert_shader = tg.load_shader_file(file_path = "shader_step.vert")
 	g.frag_shader = tg.load_shader_file(file_path = "shader.frag")
@@ -224,7 +203,7 @@ main :: proc(){
 	g.pass = tg.create_render_pass(&g.frame_data, g.vert_shader, g.frag_shader, name = "Defalt_Pass")
 	g.ui_pass = tg.create_render_pass(&g.frame_data, g.ui_vert_shader, g.ui_frag_shader, name = "UI_Pass")
 	g.vox_pass = tg.create_render_pass(&g.frame_data, g.vox_vert_shader, g.vox_frag_shader, info = tg.DEFALT_OPAQUE_PASS_REVERS_Z, name = "VOX_Pass")
-	g.dynamic_vox_pass = tg.create_render_pass(&g.frame_data, g.dynamic_vox_vert_shader, g.vox_frag_shader, info = tg.DEFALT_OPAQUE_PASS, name = "Dynamic_VOX_Pass")
+	g.dynamic_vox_pass = tg.create_render_pass(&g.frame_data, g.dynamic_vox_vert_shader, g.vox_frag_shader, info = tg.DEFALT_OPAQUE_PASS_REVERS_Z, name = "Dynamic_VOX_Pass")
 	g.vox_comp_pass = tg.create_compute_pass(&g.frame_data, g.vox_comp_shader, name = "VOX_COMP_Pass")
 	
 	skybox, skybox_ok := tg.create_procedural_skybox(
@@ -232,7 +211,7 @@ main :: proc(){
 		g.skybox_generate_frag_shader,
 		g.skybox_display_frag_shader,
 		g.vox_pass.info,
-		256,
+		256*4,
 	)
 	assert(skybox_ok, "Failed to create procedural skybox")
 	g.skybox = skybox
@@ -284,20 +263,29 @@ main :: proc(){
 	cleane_up_game()
 }
 cleane_up_game::proc(){
-	fmt.print("g.game_should_close",s.app_should_close,"\n")
+	log.log(.Info,"s.app_should_close = ",s.app_should_close,"  {starting app shutdoun}")
 
-	thread.join(g.render_thread)
+	// thread.join(g.render_thread)
+	log.log(.Info,"wating for threds to finish")
+	thread.join_multiple(g.render_thread,g.chunker_thread,g.server.net_thread)
 	thread.destroy(g.render_thread)
-	thread.join(g.chunker_thread)
 	thread.destroy(g.chunker_thread)
-	thread.join(g.server.net_thread)
 	thread.destroy(g.server.net_thread)
+	log.log(.Info,"threds finished")
+
 	tg.cleane_up_input_handling(&s.input_events)
-	// tg.delete_r_pass(&g.pass)
-	// tg.delete_r_pass(&g.ui_pass)
-	// tg.delete_r_pass(&g.vox_pass)
-	// tg.delete_mesh(g.entitys_mesh)
+	delete(g.all_face_data)
+	delete(g.all_block_models)
+	delete(g.all_sub_modles)
+	destroy_map(&g.w_map)
+
+	cleane_up_registryes()
+	clean_up_ui_boxes()
+
+	mem.dynamic_arena_destroy(&g.string_arena_raw)
 	tg.delete_camera(&g.cam)
+	tg.delete_indexed_gpu_data(&g.texture_facees)
+	tg.delete_indexed_gpu_data(&g.geometry_facees)
 	delete(g.server.clients)
 	tg.delete_clay_instance(g.ui_clay_inst)
 	free(g)
@@ -308,10 +296,13 @@ SKY_DAY_LENGTH_SECONDS :: 1200.0
 SKY_TAU :: 6.28318530718
 SKY_START_ANGLE :: 1.57079632679
 
-update_game_sky_sun :: proc() {
+update_game_sky_sun :: proc(sky: ^tg.Procedural_Skybox, position: tg.Vec3 = {},) {
+	tg.procedural_skybox_set_player_position(sky,position)
+
+
 	phase := g.skybox.environment.time_seconds / SKY_DAY_LENGTH_SECONDS * SKY_TAU + SKY_START_ANGLE
 
-	g.skybox.environment.sun_direction = lin.normalize0(tg.Vec3{
+	sky.environment.sun_direction = lin.normalize0(tg.Vec3{
 		math.cos(phase),
 		math.sin(phase),
 		-0.25,
@@ -383,7 +374,7 @@ do_rendering::proc(){
 			sky_dt = 0.1
 		}
 		tg.procedural_skybox_tick(&g.skybox,sky_dt)
-		update_game_sky_sun()
+		update_game_sky_sun(&g.skybox,tg.get_cam_pos_f32(&g.cam))
 		tg.procedural_skybox_generate_if_dirty(
 			g.frame_data.render_cmd_buf,
 			&g.skybox,
@@ -392,30 +383,28 @@ do_rendering::proc(){
 
 
 		
-		// tg.start_compute(&g.vox_comp_pass,{})
+
 		raw_cmd_buff:=tg.get_mesh(g.w_map.draw_cmd_buf_hd)
 		cmd_buff:=tg.get_mesh(g.w_map.draw_cmd_buf_comped_hd)
 		chunk_buff:=tg.get_mesh(g.w_map.chunk_shader_data.mesh_hd)
-		// cmd_count:=cmd_buff.gpu.index_count
-		cmd_count:=atom.atomic_load(&cmd_buff.gpu.index_count)
+
 
 	
-		// did_work:=atom.atomic_load(&g.w_map.did_work)
-		// if did_work{
-		// 	update_w_map_draw_cmds_buff(&g.w_map)
-		// }
+		did_work:=atom.atomic_load(&g.w_map.did_work)
+		if did_work{
+			atom.atomic_store(&g.w_map.did_work,false)
+		}
 
 	
 	
 	
-		tg.frustum_cull_indirect(&g.vox_comp_pass,{chunk_buff.gpu.vertex_buf},{raw_cmd_buff.gpu.vertex_buf},cmd_buff.gpu.vertex_buf,&g.cam,cast(u32)(cmd_count))
-		// tg.submit_compute(&g.vox_comp_pass)
+		tg.frustum_cull_indirect(&g.vox_comp_pass,{chunk_buff.gpu.vertex_buf},{raw_cmd_buff.gpu.vertex_buf},cmd_buff.gpu.vertex_buf,&g.cam,cmd_buff.gpu.index_count+500)
+
+
 		tg.start_render(&g.vox_pass ,&g.cam, g.window,   load_op = .CLEAR,  d_load_op = .CLEAR,  store_op = .RESOLVE_AND_STORE,clear_depth =0)
-
 		tg.procedural_skybox_draw(&g.vox_pass,&g.cam,&g.skybox,)
-
-
-		render_map(&g.w_map,cmd_count)
+		render_map(&g.w_map,cmd_buff.gpu.index_count+500)
+		log.log(.Debug,cmd_buff.gpu.index_count)
 		tg.submit_render(&g.vox_pass)
 
 		tg.start_render(&g.dynamic_vox_pass ,&g.cam, g.window,   load_op = .LOAD,  d_load_op = .LOAD,  store_op = .RESOLVE)

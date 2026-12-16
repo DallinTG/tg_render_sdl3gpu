@@ -46,7 +46,7 @@ name_thread::proc(name:string,id:int = 0){
 
 delete_thread_names::proc(name:string,id:int){
 	if name == "Main"{
-		delete(thread_name)
+		// delete(thread_name)
 	}
 }
 

@@ -71,8 +71,8 @@ Indexed_GPU_Data::struct{
 	bind_to_frag:bool,
 }
 
-init_indexed_gpu_data::proc(vert_type:typeid,debug_name:="Face_Texure_Mesh",bind_to_vert:bool = true,bind_to_frag:bool = true)->(indexed_gpu_data:Indexed_GPU_Data){
-	indexed_gpu_data.mesh_hd = create_mesh(vert_type,debug_name = debug_name,usage = {.GRAPHICS_STORAGE_READ})
+init_indexed_gpu_data::proc(vert_type:typeid,debug_name:="not_named",bind_to_vert:bool = true,bind_to_frag:bool = true,allocator:=context.allocator)->(indexed_gpu_data:Indexed_GPU_Data){
+	indexed_gpu_data.mesh_hd = create_mesh(vert_type,debug_name = debug_name,usage = {.GRAPHICS_STORAGE_READ},allocator=allocator)
 	indexed_gpu_data.bind_to_vert = bind_to_vert
 	indexed_gpu_data.bind_to_frag = bind_to_frag
 	return

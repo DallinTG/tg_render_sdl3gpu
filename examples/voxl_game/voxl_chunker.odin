@@ -3,6 +3,9 @@ package voxl_game
 import "core:testing"
 import "base:runtime"
 
+import "core:mem/tlsf"
+import groop"../../groop_allocator"
+
 import "core:os"
 import "core:time"
 import tg"../../../tg_render_sdl3gpu"
@@ -119,10 +122,16 @@ Chunker_Unload_Candidate :: struct {
 }
 
 Chunker_Cursor :: struct {
-    level, shell, cell_index: int,
+	level: int, // Next LOD level to start with.
+	shell: [MAX_CHUNK_STREAM_LOD_LEVELS]int,
+	cell_index: [MAX_CHUNK_STREAM_LOD_LEVELS]int,
 }
 
 Map::struct{
+	groop_allocator:groop.Groop_Allocator,
+	raw_allocator:tlsf.Allocator,
+	allocator:runtime.Allocator,
+
 	did_work:bool,
 	renderer_saw_work:bool,
 
@@ -549,53 +558,94 @@ get_chunk_mesh_data::proc(w_map:^Map, mesh_data_hd:Chunk_Mesh_Data_HD,)->(mesh_d
 }
 
 init_map::proc(w_map:^Map){
-	
-	// w_map.t_pool
-	pool_allocator: mem.Allocator
-	pool_allocator = runtime.heap_allocator()
-	thread.pool_init(&w_map.t_pool,pool_allocator,10)
+	groop.groop_allocator_init(&w_map.groop_allocator,context.allocator)
+	w_map.allocator=groop.groop_allocator(&w_map.groop_allocator)
+
+
+	thread.pool_init(&w_map.t_pool,w_map.allocator,10)
 	defer thread.pool_start(&w_map.t_pool)
 
+	w_map.chunks_map.allocator = w_map.allocator
+
+	hm.dynamic_init(&w_map.light_chunk_hm,w_map.allocator)
+
+	hm.dynamic_init(&w_map.backing_world_light_data.u0_chunk_data,w_map.allocator)
+	hm.dynamic_init(&w_map.backing_world_light_data.u1_chunk_data,w_map.allocator)
+	hm.dynamic_init(&w_map.backing_world_light_data.u2_chunk_data,w_map.allocator)
+	hm.dynamic_init(&w_map.backing_world_light_data.u4_chunk_data,w_map.allocator)
+	hm.dynamic_init(&w_map.backing_world_light_data.u8_chunk_data,w_map.allocator)
+	hm.dynamic_init(&w_map.backing_world_light_data.u16_chunk_data,w_map.allocator)
+
+	hm.dynamic_init(&w_map.vox_chunk_hm,w_map.allocator)
+	hm.dynamic_init(&w_map.backing_world_vox_data.u0_chunk_data,w_map.allocator)
+	hm.dynamic_init(&w_map.backing_world_vox_data.u1_chunk_data,w_map.allocator)
+	hm.dynamic_init(&w_map.backing_world_vox_data.u2_chunk_data,w_map.allocator)
+	hm.dynamic_init(&w_map.backing_world_vox_data.u4_chunk_data,w_map.allocator)
+	hm.dynamic_init(&w_map.backing_world_vox_data.u8_chunk_data,w_map.allocator)
+	hm.dynamic_init(&w_map.backing_world_vox_data.u16_chunk_data,w_map.allocator)
+
+	hm.dynamic_init(&w_map.chunks,w_map.allocator)
+	hm.dynamic_init(&w_map.chunks_mesh_data,w_map.allocator)
+	hm.dynamic_init(&w_map.gpu_mesh_data_hm,w_map.allocator)
+	hm.dynamic_init(&w_map.light_qs_hm,w_map.allocator)
+	hm.dynamic_init(&w_map.pool_tasks,w_map.allocator)
+
+
 	
 
+	hm.dynamic_init(&w_map.vox_mask_hm.hm,w_map.allocator)
 	err:runtime.Allocator_Error
-	w_map.gen_chunk_chan , err = chan.create_buffered(chan.Chan(Gen_Chunk_Q_Data),10000, context.allocator)
+	w_map.gen_chunk_chan , err = chan.create_buffered(chan.Chan(Gen_Chunk_Q_Data),10000, w_map.allocator)
 	assert(err == .None)
-	w_map.destroy_chunk_chan , err = chan.create_buffered(chan.Chan(Destroy_Chunk_Q_Data),MAX_NUM_CHUNKS, context.allocator)
+	w_map.destroy_chunk_chan , err = chan.create_buffered(chan.Chan(Destroy_Chunk_Q_Data),MAX_NUM_CHUNKS, w_map.allocator)
 	assert(err == .None)
-	w_map.gen_vox_data_chan, err = chan.create_buffered(chan.Chan(Gen_Vox_Data_Q_Data),10000, context.allocator)
+	w_map.gen_vox_data_chan, err = chan.create_buffered(chan.Chan(Gen_Vox_Data_Q_Data),10000, w_map.allocator)
 	assert(err == .None)
-	w_map.gen_mesh_data_chan, err = chan.create_buffered(chan.Chan(Gen_Mesh_Data_Q_Data),100000, context.allocator)
+	w_map.gen_mesh_data_chan, err = chan.create_buffered(chan.Chan(Gen_Mesh_Data_Q_Data),100000, w_map.allocator)
 	assert(err == .None)
-	w_map.check_needs_meshing_chan, err = chan.create_buffered(chan.Chan(Check_Needs_Meshing_Q_Data),100000, context.allocator)
+	w_map.check_needs_meshing_chan, err = chan.create_buffered(chan.Chan(Check_Needs_Meshing_Q_Data),100000, w_map.allocator)
 	assert(err == .None)
-	w_map.upload_mesh_data_chan, err = chan.create_buffered(chan.Chan(Upload_Mesh_Data_Q_Data),100000, context.allocator)
+	w_map.upload_mesh_data_chan, err = chan.create_buffered(chan.Chan(Upload_Mesh_Data_Q_Data),100000, w_map.allocator)
 	assert(err == .None)
-	w_map.destroy_vox_data_chan, err = chan.create_buffered(chan.Chan(Destroy_Vox_Data_Q_Data),10000, context.allocator)
+	w_map.destroy_vox_data_chan, err = chan.create_buffered(chan.Chan(Destroy_Vox_Data_Q_Data),10000, w_map.allocator)
 	assert(err == .None)
-	w_map.destroy_mesh_data_chan, err = chan.create_buffered(chan.Chan(Destroy_Mesh_Data_Q_Data),100000, context.allocator)
+	w_map.destroy_mesh_data_chan, err = chan.create_buffered(chan.Chan(Destroy_Mesh_Data_Q_Data),100000, w_map.allocator)
 	assert(err == .None)
-	// w_map.unload_mesh_data_chan, err = chan.create_buffered(chan.Chan(Unload_Mesh_Data_Q_Data),10000, context.allocator)
-	// assert(err == .None)
-
-	w_map.set_block_chan, err = chan.create_buffered(chan.Chan(Set_Block_CMD),10000, context.allocator)
+	w_map.set_block_chan, err = chan.create_buffered(chan.Chan(Set_Block_CMD),10000, w_map.allocator)
 	assert(err == .None)
 
 
-	tg.free_list_init(&w_map.chunks_in_mesh,MAX_NUM_CHUNKS)
-	w_map.draw_cmd_buf_hd = tg.create_mesh(sdl.GPUIndirectDrawCommand,MAX_NUM_CHUNKS,{},type = .indirect_cmd_buff, usage = {.INDIRECT,.COMPUTE_STORAGE_READ}, debug_name = "w_map GPUIndirectDrawCommand buffer")
-	w_map.draw_cmd_buf_comped_hd = tg.create_mesh(sdl.GPUIndirectDrawCommand,MAX_NUM_CHUNKS,{},type = .indirect_cmd_buff, usage = {.INDIRECT,.COMPUTE_STORAGE_WRITE,}, debug_name = "w_map GPUIndirectDrawCommand comped buffer")
+	tg.free_list_init(&w_map.chunks_in_mesh,MAX_NUM_CHUNKS,w_map.allocator)
+	w_map.draw_cmd_buf_hd = tg.create_mesh(sdl.GPUIndirectDrawCommand,MAX_NUM_CHUNKS,{},type = .indirect_cmd_buff, usage = {.INDIRECT,.COMPUTE_STORAGE_READ}, debug_name = "w_map GPUIndirectDrawCommand buffer",allocator = w_map.allocator)
+	w_map.draw_cmd_buf_comped_hd = tg.create_mesh(sdl.GPUIndirectDrawCommand,MAX_NUM_CHUNKS,{},type = .indirect_cmd_buff, usage = {.INDIRECT,.COMPUTE_STORAGE_WRITE,}, debug_name = "w_map GPUIndirectDrawCommand comped buffer",allocator = w_map.allocator)
 
-	w_map.chunk_shader_data.mesh_hd = tg.create_mesh(Chunk_Shader_Data,MAX_NUM_CHUNKS,{},type = .dynamic_buff, usage = {.GRAPHICS_STORAGE_READ,.COMPUTE_STORAGE_READ}, debug_name = "Chunk shader data buffer")
+	w_map.chunk_shader_data.mesh_hd = tg.create_mesh(Chunk_Shader_Data,MAX_NUM_CHUNKS,{},type = .dynamic_buff, usage = {.GRAPHICS_STORAGE_READ,.COMPUTE_STORAGE_READ}, debug_name = "Chunk shader data buffer",allocator = w_map.allocator)
 	w_map.chunk_shader_data.bind_to_vert = true
 	w_map.chunk_shader_data.bind_to_frag = false
-	w_map.map_mesh_hd = tg.create_mesh(tg.Vert_Face, MAX_FACE_COUNT,{},type = .no_tranfer_buff, usage = {.GRAPHICS_STORAGE_READ}, debug_name = "w_map Chunk buffer mesh")
-	w_map.dynamic_map_mesh_hd = tg.create_mesh(tg.Dynamic_Vert_Face, type = .dynamic_buff, debug_name = "dynamic w_map Chunk buffer mesh")
-	w_map.drawing_map_mesh_hd = tg.create_mesh(tg.Vertex_Data_Step, type = .dynamic_buff, debug_name = "dynamic w_map Chunk buffer mesh")
+	w_map.map_mesh_hd = tg.create_mesh(tg.Vert_Face, MAX_FACE_COUNT,{},type = .no_tranfer_buff, usage = {.GRAPHICS_STORAGE_READ}, debug_name = "w_map Chunk buffer mesh",allocator = w_map.allocator)
+	w_map.dynamic_map_mesh_hd = tg.create_mesh(tg.Dynamic_Vert_Face, type = .dynamic_buff, debug_name = "dynamic w_map Chunk buffer mesh",allocator = w_map.allocator)
+	w_map.drawing_map_mesh_hd = tg.create_mesh(tg.Vertex_Data_Step, type = .dynamic_buff, debug_name = "dynamic w_map Chunk buffer mesh",allocator = w_map.allocator)
 	w_map.chunck_transfer_buffer = sdl.CreateGPUTransferBuffer(s.gpu_device,{
 		usage = .UPLOAD,
 		size = cast(u32)(CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE * size_of(tg.Vert_Face)),
 	})
+}
+
+destroy_map::proc(w_map:^Map){
+	thread.pool_finish(&w_map.t_pool)
+	thread.pool_destroy(&w_map.t_pool)
+
+	tg.delete_mesh(w_map.draw_cmd_buf_hd)
+	tg.delete_mesh(w_map.draw_cmd_buf_comped_hd)
+	tg.delete_mesh(w_map.chunk_shader_data.mesh_hd)
+	tg.delete_mesh(w_map.map_mesh_hd)
+	tg.delete_mesh(w_map.dynamic_map_mesh_hd)
+	tg.delete_mesh(w_map.drawing_map_mesh_hd)
+
+	err:=free_all(w_map.allocator)
+	groop.groop_allocator_destroy(&w_map.groop_allocator)
+
+
 }
 
 floor_div :: proc(v, divisor: int) -> int {
@@ -1026,93 +1076,367 @@ chunk_stream_replacement_state :: proc(
     return needed, true
 }
 
+// removing_chunks_not_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: bool) {
+//     player_chunk := pos_to_chunck_pos(pos)
+//     settings := g.settings.chunker_settings
+//     prepare_chunk_stream_cursor(w_map, player_chunk)
+// 
+//     bounds, valid := make_chunk_stream_bounds(player_chunk, settings)
+//     if !valid { return }
+// 
+//     // Keep the nearest replacement-ready chunks first. This budget is
+//     // independent of the load budget; unloads are allowed to process far more
+//     // than the old 100-chunk load cap.
+//     unload_budget := min(settings.max_chunk_unloads_per_update, MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE)
+//     candidates: [MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE]Chunker_Unload_Candidate
+//     candidate_count := 0
+// 
+//     itor := hm.iterator_make(&w_map.chunks)
+//     for chunk, chunk_hd in hm.iterate(&itor) {
+//         if chunk.retiring || chunk_key_is_wanted(chunk.pos, bounds, settings.lod_level_count) {
+//             continue
+//         }
+// 
+//         // If no LOD level wants any part of this chunk, retire it immediately.
+//         // This is only a handful of bounds checks; it does not search for
+//         // replacement chunks or wait for lighting/meshing to finish.
+//         if !chunk_stream_region_has_wanted_lod(chunk.pos, bounds, settings.lod_level_count) {
+//             if begin_chunk_retirement(w_map, chunk_hd) { did_work = true }
+//             continue
+//         }
+// 
+//         dx := 0
+//         dy := 0
+//         dz := 0
+//         if player_chunk.x < chunk.pos.x { dx = chunk.pos.x-player_chunk.x }
+//         else if player_chunk.x >= chunk.pos.x+chunk.pos.w { dx = player_chunk.x-(chunk.pos.x+chunk.pos.w-1) }
+//         if player_chunk.y < chunk.pos.y { dy = chunk.pos.y-player_chunk.y }
+//         else if player_chunk.y >= chunk.pos.y+chunk.pos.w { dy = player_chunk.y-(chunk.pos.y+chunk.pos.w-1) }
+//         if player_chunk.z < chunk.pos.z { dz = chunk.pos.z-player_chunk.z }
+//         else if player_chunk.z >= chunk.pos.z+chunk.pos.w { dz = player_chunk.z-(chunk.pos.z+chunk.pos.w-1) }
+//         distance := dx*dx + dy*dy + dz*dz
+// 
+//         if candidate_count == unload_budget && distance >= candidates[candidate_count-1].distance {
+//             continue
+//         }
+// 
+//         // Only do the expensive replacement mesh/readiness walk for chunks
+//         // close enough to enter the nearest-first unload set.
+//         replacement_needed, replacements_renderable := chunk_stream_replacement_state(
+//             w_map, chunk.pos, bounds, settings.lod_level_count,
+//         )
+//         if !replacement_needed {
+//             if begin_chunk_retirement(w_map, chunk_hd) { did_work = true }
+//             continue
+//         }
+//         if !replacements_renderable { continue }
+// 
+//         insert_at := candidate_count
+//         for i := 0; i < candidate_count; i += 1 {
+//             if distance < candidates[i].distance {
+//                 insert_at = i
+//                 break
+//             }
+//         }
+// 
+//         if candidate_count < unload_budget { candidate_count += 1 }
+//         for i := candidate_count-1; i > insert_at; i -= 1 {
+//             candidates[i] = candidates[i-1]
+//         }
+//         candidates[insert_at] = Chunker_Unload_Candidate{chunk_hd=chunk_hd, distance=distance}
+//     }
+// 
+//     // Retire replacement-ready chunks from nearest to farthest.
+//     for i := 0; i < candidate_count; i += 1 {
+//         if begin_chunk_retirement(w_map, candidates[i].chunk_hd) {
+//             did_work = true
+//         }
+//     }
+//     return
+// }
+
 removing_chunks_not_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: bool) {
     player_chunk := pos_to_chunck_pos(pos)
     settings := g.settings.chunker_settings
     prepare_chunk_stream_cursor(w_map, player_chunk)
 
+    lod_count := settings.lod_level_count
+    assert(lod_count > 0 && lod_count <= MAX_CHUNK_STREAM_LOD_LEVELS)
+
     bounds, valid := make_chunk_stream_bounds(player_chunk, settings)
     if !valid { return }
 
-    // Keep the nearest replacement-ready chunks first. This budget is
-    // independent of the load budget; unloads are allowed to process far more
-    // than the old 100-chunk load cap.
-    unload_budget := min(settings.max_chunk_unloads_per_update, MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE)
+    unload_budget := min(
+        settings.max_chunk_unloads_per_update,
+        MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE,
+    )
+
     candidates: [MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE]Chunker_Unload_Candidate
-    candidate_count := 0
+
+    candidate_bases: [MAX_CHUNK_STREAM_LOD_LEVELS]int
+    candidate_budgets: [MAX_CHUNK_STREAM_LOD_LEVELS]int
+    candidate_counts: [MAX_CHUNK_STREAM_LOD_LEVELS]int
+
+    // Divide the unload budget across all LOD levels.
+    base_budget := unload_budget / lod_count
+    extra_budget := unload_budget % lod_count
+
+    candidate_offset := 0
+    for level := 0; level < lod_count; level += 1 {
+        level_budget := base_budget
+        if level < extra_budget {
+            level_budget += 1
+        }
+
+        candidate_bases[level] = candidate_offset
+        candidate_budgets[level] = level_budget
+        candidate_offset += level_budget
+    }
 
     itor := hm.iterator_make(&w_map.chunks)
     for chunk, chunk_hd in hm.iterate(&itor) {
-        if chunk.retiring || chunk_key_is_wanted(chunk.pos, bounds, settings.lod_level_count) {
+        if chunk.retiring || chunk_key_is_wanted(chunk.pos, bounds, lod_count) {
             continue
         }
 
-        // If no LOD level wants any part of this chunk, retire it immediately.
-        // This is only a handful of bounds checks; it does not search for
-        // replacement chunks or wait for lighting/meshing to finish.
-        if !chunk_stream_region_has_wanted_lod(chunk.pos, bounds, settings.lod_level_count) {
-            if begin_chunk_retirement(w_map, chunk_hd) { did_work = true }
+        if !chunk_stream_region_has_wanted_lod(chunk.pos, bounds, lod_count) {
+            if begin_chunk_retirement(w_map, chunk_hd) {
+                did_work = true
+            }
             continue
         }
+
+        // Determine which LOD level this chunk belongs to.
+        lod_level := -1
+        for level := 0; level < lod_count; level += 1 {
+            size := 1 << cast(u32)level
+            if chunk.pos.w == size {
+                lod_level = level
+                break
+            }
+        }
+        if lod_level < 0 { continue }
+
+        level_budget := candidate_budgets[lod_level]
+        if level_budget <= 0 { continue }
 
         dx := 0
         dy := 0
         dz := 0
-        if player_chunk.x < chunk.pos.x { dx = chunk.pos.x-player_chunk.x }
-        else if player_chunk.x >= chunk.pos.x+chunk.pos.w { dx = player_chunk.x-(chunk.pos.x+chunk.pos.w-1) }
-        if player_chunk.y < chunk.pos.y { dy = chunk.pos.y-player_chunk.y }
-        else if player_chunk.y >= chunk.pos.y+chunk.pos.w { dy = player_chunk.y-(chunk.pos.y+chunk.pos.w-1) }
-        if player_chunk.z < chunk.pos.z { dz = chunk.pos.z-player_chunk.z }
-        else if player_chunk.z >= chunk.pos.z+chunk.pos.w { dz = player_chunk.z-(chunk.pos.z+chunk.pos.w-1) }
+
+        if player_chunk.x < chunk.pos.x {
+            dx = chunk.pos.x-player_chunk.x
+        } else if player_chunk.x >= chunk.pos.x+chunk.pos.w {
+            dx = player_chunk.x-(chunk.pos.x+chunk.pos.w-1)
+        }
+
+        if player_chunk.y < chunk.pos.y {
+            dy = chunk.pos.y-player_chunk.y
+        } else if player_chunk.y >= chunk.pos.y+chunk.pos.w {
+            dy = player_chunk.y-(chunk.pos.y+chunk.pos.w-1)
+        }
+
+        if player_chunk.z < chunk.pos.z {
+            dz = chunk.pos.z-player_chunk.z
+        } else if player_chunk.z >= chunk.pos.z+chunk.pos.w {
+            dz = player_chunk.z-(chunk.pos.z+chunk.pos.w-1)
+        }
+
         distance := dx*dx + dy*dy + dz*dz
 
-        if candidate_count == unload_budget && distance >= candidates[candidate_count-1].distance {
+        base := candidate_bases[lod_level]
+        level_count := candidate_counts[lod_level]
+
+        // Skip expensive replacement checks when this level already
+        // has closer candidates filling its budget.
+        if level_count == level_budget &&
+           distance >= candidates[base+level_count-1].distance {
             continue
         }
 
-        // Only do the expensive replacement mesh/readiness walk for chunks
-        // close enough to enter the nearest-first unload set.
         replacement_needed, replacements_renderable := chunk_stream_replacement_state(
-            w_map, chunk.pos, bounds, settings.lod_level_count,
+            w_map,
+            chunk.pos,
+            bounds,
+            lod_count,
         )
+
         if !replacement_needed {
-            if begin_chunk_retirement(w_map, chunk_hd) { did_work = true }
+            if begin_chunk_retirement(w_map, chunk_hd) {
+                did_work = true
+            }
             continue
         }
-        if !replacements_renderable { continue }
 
-        insert_at := candidate_count
-        for i := 0; i < candidate_count; i += 1 {
-            if distance < candidates[i].distance {
+        if !replacements_renderable {
+            continue
+        }
+
+        insert_at := level_count
+        for i := 0; i < level_count; i += 1 {
+            if distance < candidates[base+i].distance {
                 insert_at = i
                 break
             }
         }
 
-        if candidate_count < unload_budget { candidate_count += 1 }
-        for i := candidate_count-1; i > insert_at; i -= 1 {
-            candidates[i] = candidates[i-1]
+        if level_count < level_budget {
+            level_count += 1
+            candidate_counts[lod_level] = level_count
         }
-        candidates[insert_at] = Chunker_Unload_Candidate{chunk_hd=chunk_hd, distance=distance}
+
+        for i := level_count-1; i > insert_at; i -= 1 {
+            candidates[base+i] = candidates[base+i-1]
+        }
+
+        candidates[base+insert_at] = Chunker_Unload_Candidate{
+            chunk_hd = chunk_hd,
+            distance = distance,
+        }
     }
 
-    // Retire replacement-ready chunks from nearest to farthest.
+    // Compact the per-LOD candidate ranges into one array.
+    candidate_count := 0
+
+    for level := 0; level < lod_count; level += 1 {
+        base := candidate_bases[level]
+
+        for i := 0; i < candidate_counts[level]; i += 1 {
+            candidates[candidate_count] = candidates[base+i]
+            candidate_count += 1
+        }
+    }
+
+    // Globally sort nearest-first.
+    for i := 1; i < candidate_count; i += 1 {
+        candidate := candidates[i]
+        j := i
+
+        for j > 0 && candidate.distance < candidates[j-1].distance {
+            candidates[j] = candidates[j-1]
+            j -= 1
+        }
+
+        candidates[j] = candidate
+    }
+
+    // Retire the selected chunks nearest to farthest.
     for i := 0; i < candidate_count; i += 1 {
         if begin_chunk_retirement(w_map, candidates[i].chunk_hd) {
             did_work = true
         }
     }
+
     return
 }
 
+// 
+// adding_chunks_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: bool) {
+//     player_chunk := pos_to_chunck_pos(pos)
+//     settings :=g.settings.chunker_settings
+//     prepare_chunk_stream_cursor(w_map, player_chunk)
+//     cursor := &w_map.chunker_cursor
+// 
+//     // The LOD scan is complete until the player enters a different chunk.
+//     if cursor.level >= settings.lod_level_count { return }
+// 
+//     if thread.pool_num_waiting(&w_map.t_pool) > 0 { return }
+//     if chan.len(w_map.gen_chunk_chan) > 0 { return }
+//     if hm.len(w_map.chunks_mesh_data) > 0 { return }
+// 
+//     itor := hm.iterator_make(&w_map.chunks)
+//     for chunk, _ in hm.iterate(&itor) {
+//         for state in chunk.mesh_q_state {
+//             if state == .in_q { return }
+//         }
+//     }
+// 
+//     bounds, valid := make_chunk_stream_bounds(player_chunk, settings)
+//     if !valid { return }
+// 
+//     queued := 0
+//     load_budget := min(settings.max_chunk_loads_per_update, MAX_CHUNKS_TO_ADD_PER_FRAME)
+// 
+//     // Use the current player chunk as the scan center. The cursor is reset
+//     // whenever that chunk changes, so no center needs to be stored in it.
+//     for level := cursor.level; level < settings.lod_level_count; level += 1 {
+//         size := 1 << cast(u32)level
+//         region := bounds[level]
+// 
+//         min_x := region.min.x / size
+//         min_y := region.min.y / size
+//         min_z := region.min.z / size
+//         max_x := region.max.x / size
+//         max_y := region.max.y / size
+//         max_z := region.max.z / size
+// 
+//         center_x := floor_div(player_chunk.x, size)
+//         center_y := floor_div(player_chunk.y, size)
+//         center_z := floor_div(player_chunk.z, size)
+// 
+//         max_shell := max3_int(
+//             max(abs_int(center_x-min_x), abs_int(max_x-1-center_x)),
+//             max(abs_int(center_y-min_y), abs_int(max_y-1-center_y)),
+//             max(abs_int(center_z-min_z), abs_int(max_z-1-center_z)),
+//         )
+// 
+//         start_shell := 0
+//         if level == cursor.level { start_shell = cursor.shell }
+//         for shell := start_shell; shell <= max_shell; shell += 1 {
+//             shell_cell_count := 1
+//             if shell > 0 {
+//                 width := shell*2+1
+//                 inner_width := width-2
+//                 shell_cell_count = 2*width*width + 2*width*inner_width + 2*inner_width*inner_width
+//             }
+// 
+//             start_cell := 0
+//             if level == cursor.level && shell == cursor.shell { start_cell = cursor.cell_index }
+//             for cell_index := start_cell; cell_index < shell_cell_count; cell_index += 1 {
+//                 offset := chunk_stream_shell_cell(shell, cell_index)
+//                 cx := center_x+offset.x
+//                 cy := center_y+offset.y
+//                 cz := center_z+offset.z
+// 
+//                 if cx < min_x || cx >= max_x || cy < min_y || cy >= max_y || cz < min_z || cz >= max_z { continue }
+// 
+//                 key := [4]int{cx*size, cy*size, cz*size, size}
+//                 if !chunk_key_is_wanted(key, bounds, settings.lod_level_count) { continue }
+//                 if _, exists := get_chunk_by_pos_safe(w_map, key); exists { continue }
+// 
+//                 add_to_gen_chunk_q(w_map, key)
+//                 did_work = true
+//                 queued += 1
+//                 if queued >= load_budget {
+//                     cursor.level = level
+//                     cursor.shell = shell
+//                     cursor.cell_index = cell_index+1
+//                     return
+//                 }
+//             }
+//             cursor.shell = shell+1
+//             cursor.cell_index = 0
+//         }
+// 
+//         cursor.level = level+1
+//         cursor.shell = 0
+//         cursor.cell_index = 0
+//     }
+// 
+//     cursor.level = settings.lod_level_count
+//     cursor.shell = 0
+//     cursor.cell_index = 0
+//     return
+// }
+
 adding_chunks_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: bool) {
     player_chunk := pos_to_chunck_pos(pos)
-    settings :=g.settings.chunker_settings
+    settings := g.settings.chunker_settings
     prepare_chunk_stream_cursor(w_map, player_chunk)
     cursor := &w_map.chunker_cursor
 
-    // The LOD scan is complete until the player enters a different chunk.
-    if cursor.level >= settings.lod_level_count { return }
+    lod_count := settings.lod_level_count
+    assert(lod_count > 0 && lod_count <= MAX_CHUNK_STREAM_LOD_LEVELS)
 
     if thread.pool_num_waiting(&w_map.t_pool) > 0 { return }
     if chan.len(w_map.gen_chunk_chan) > 0 { return }
@@ -1128,78 +1452,106 @@ adding_chunks_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: bool) {
     bounds, valid := make_chunk_stream_bounds(player_chunk, settings)
     if !valid { return }
 
-    queued := 0
     load_budget := min(settings.max_chunk_loads_per_update, MAX_CHUNKS_TO_ADD_PER_FRAME)
+    if load_budget <= 0 { return }
 
-    // Use the current player chunk as the scan center. The cursor is reset
-    // whenever that chunk changes, so no center needs to be stored in it.
-    for level := cursor.level; level < settings.lod_level_count; level += 1 {
-        size := 1 << cast(u32)level
-        region := bounds[level]
+    cursor.level %= lod_count
+    queued := 0
 
-        min_x := region.min.x / size
-        min_y := region.min.y / size
-        min_z := region.min.z / size
-        max_x := region.max.x / size
-        max_y := region.max.y / size
-        max_z := region.max.z / size
+    // Keep cycling through LOD levels until the load budget is exhausted.
+    for queued < load_budget {
+        round_progress := false
 
-        center_x := floor_div(player_chunk.x, size)
-        center_y := floor_div(player_chunk.y, size)
-        center_z := floor_div(player_chunk.z, size)
+        for level_offset := 0; level_offset < lod_count && queued < load_budget; level_offset += 1 {
+            level := (cursor.level + level_offset) % lod_count
 
-        max_shell := max3_int(
-            max(abs_int(center_x-min_x), abs_int(max_x-1-center_x)),
-            max(abs_int(center_y-min_y), abs_int(max_y-1-center_y)),
-            max(abs_int(center_z-min_z), abs_int(max_z-1-center_z)),
-        )
+            size := 1 << cast(u32)level
+            region := bounds[level]
 
-        start_shell := 0
-        if level == cursor.level { start_shell = cursor.shell }
-        for shell := start_shell; shell <= max_shell; shell += 1 {
-            shell_cell_count := 1
-            if shell > 0 {
-                width := shell*2+1
-                inner_width := width-2
-                shell_cell_count = 2*width*width + 2*width*inner_width + 2*inner_width*inner_width
-            }
+            min_x := region.min.x / size
+            min_y := region.min.y / size
+            min_z := region.min.z / size
+            max_x := region.max.x / size
+            max_y := region.max.y / size
+            max_z := region.max.z / size
 
-            start_cell := 0
-            if level == cursor.level && shell == cursor.shell { start_cell = cursor.cell_index }
-            for cell_index := start_cell; cell_index < shell_cell_count; cell_index += 1 {
-                offset := chunk_stream_shell_cell(shell, cell_index)
-                cx := center_x+offset.x
-                cy := center_y+offset.y
-                cz := center_z+offset.z
+            center_x := floor_div(player_chunk.x, size)
+            center_y := floor_div(player_chunk.y, size)
+            center_z := floor_div(player_chunk.z, size)
 
-                if cx < min_x || cx >= max_x || cy < min_y || cy >= max_y || cz < min_z || cz >= max_z { continue }
+            max_shell := max3_int(
+                max(abs_int(center_x-min_x), abs_int(max_x-1-center_x)),
+                max(abs_int(center_y-min_y), abs_int(max_y-1-center_y)),
+                max(abs_int(center_z-min_z), abs_int(max_z-1-center_z)),
+            )
 
-                key := [4]int{cx*size, cy*size, cz*size, size}
-                if !chunk_key_is_wanted(key, bounds, settings.lod_level_count) { continue }
-                if _, exists := get_chunk_by_pos_safe(w_map, key); exists { continue }
+            shell := cursor.shell[level]
 
-                add_to_gen_chunk_q(w_map, key)
-                did_work = true
-                queued += 1
-                if queued >= load_budget {
-                    cursor.level = level
-                    cursor.shell = shell
-                    cursor.cell_index = cell_index+1
-                    return
+            // Continue this LOD level from its previous position.
+            for shell <= max_shell {
+                shell_cell_count := 1
+                if shell > 0 {
+                    width := shell*2+1
+                    inner_width := width-2
+                    shell_cell_count = 2*width*width + 2*width*inner_width + 2*inner_width*inner_width
                 }
+
+                start_cell := cursor.cell_index[level]
+                found_candidate := false
+
+                for cell_index := start_cell; cell_index < shell_cell_count; cell_index += 1 {
+                    cursor.cell_index[level] = cell_index+1
+
+                    offset := chunk_stream_shell_cell(shell, cell_index)
+                    cx := center_x+offset.x
+                    cy := center_y+offset.y
+                    cz := center_z+offset.z
+
+                    if cx < min_x || cx >= max_x ||
+                       cy < min_y || cy >= max_y ||
+                       cz < min_z || cz >= max_z {
+                        continue
+                    }
+
+                    key := [4]int{cx*size, cy*size, cz*size, size}
+
+                    if !chunk_key_is_wanted(key, bounds, lod_count) {
+                        continue
+                    }
+
+                    if _, exists := get_chunk_by_pos_safe(w_map, key); exists {
+                        continue
+                    }
+
+                    add_to_gen_chunk_q(w_map, key)
+
+                    queued += 1
+                    did_work = true
+                    round_progress = true
+                    found_candidate = true
+                    break
+                }
+
+                // This LOD level got its turn. Continue with the next one.
+                if found_candidate {
+                    break
+                }
+
+                // This shell is exhausted.
+                shell += 1
+                cursor.shell[level] = shell
+                cursor.cell_index[level] = 0
             }
-            cursor.shell = shell+1
-            cursor.cell_index = 0
         }
 
-        cursor.level = level+1
-        cursor.shell = 0
-        cursor.cell_index = 0
+        // Rotate the starting LOD level each round/update.
+        cursor.level = (cursor.level+1) % lod_count
+
+        if !round_progress {
+            break
+        }
     }
 
-    cursor.level = settings.lod_level_count
-    cursor.shell = 0
-    cursor.cell_index = 0
     return
 }
 
@@ -1271,19 +1623,23 @@ update_w_map_draw_cmds_buff::proc(w_map:^Map){
 		}
 	}
 	copy_cmd_buf:=sdl.AcquireGPUCommandBuffer(s.gpu_device)	
-	tg.update_mesh(w_map.draw_cmd_buf_hd,  cycle = false, command_buf = copy_cmd_buf)
-	tg.update_mesh(w_map.chunk_shader_data.mesh_hd, cycle = false , command_buf = copy_cmd_buf)
+	// tg.update_mesh(w_map.draw_cmd_buf_hd,  cycle = false, command_buf = copy_cmd_buf)
+	// tg.update_mesh(w_map.chunk_shader_data.mesh_hd, cycle = false , command_buf = copy_cmd_buf)
+
+	tg.update_mesh_zero_unused(w_map.draw_cmd_buf_hd, cycle = false, command_buf = copy_cmd_buf)
+	tg.update_mesh_zero_unused(w_map.chunk_shader_data.mesh_hd, cycle = false, command_buf = copy_cmd_buf)
 	ok := sdl.SubmitGPUCommandBuffer(copy_cmd_buf);	assert(ok, "SDL SubmitGPUCommandBuffer Failed")
 
 	mesh.gpu.index_count = cast(u32)w_map.chunk_shader_data.count
 	mesh_2.gpu.index_count =  cast(u32)w_map.chunk_shader_data.count
 
-	atom.atomic_store(&w_map.did_work,false)
+	// atom.atomic_store(&w_map.did_work,false)
 }
 
 render_map::proc(w_map:^Map, cmd_count:u32){
 	// tg.do_render_pass(&g.vox_pass, &g.cam, {w_map.map_mesh_hd},{&g.texture_facees,&g.geometry_facees, &w_map.chunk_shader_data}, {w_map.draw_cmd_buf_comped_hd},type = .face)
 	tg.do_render_pass_face_inderect(&g.vox_pass, &g.cam, {w_map.map_mesh_hd},{&g.texture_facees,&g.geometry_facees, &w_map.chunk_shader_data}, {w_map.draw_cmd_buf_comped_hd},cmd_count,do_revers_z=true)
+	
 }
 
 get_chunk_by_pos_safe::proc(w_map:^Map,pos:[4]int)->(chunk_hd:Chunk_HD, chunk_ok:bool){
@@ -3553,8 +3909,18 @@ mesh_by_bit_mask :: proc(
 						// model_data:=&g.all_block_models[model.start+cast(int)block_p_d.state.state]
 						// model_data:=model_data_cache[current_pal_index]
 						model_data,model_data_ok:=get_block_model_data_from_model(model,block_p_d.state)
-						if !model_data_ok {continue}
+						// if !model_data_ok {continue}
 						
+						if !model_data_ok {
+						    next := block_p_d.multy_block_index
+						    if next == 0 {
+						        chain_finished = true
+						        break
+						    }
+						    current_pal_index = next
+						    continue
+						}
+
 						geometry_index:=model_data.cube_indices[t.side]
 
 						// Primary cube face. Index 0 means no face.
@@ -3718,13 +4084,9 @@ occlusion_box_reaches_face::proc(
 )->bool {
 	switch side {
 	case .pos_x,.pos_y,.pos_z:
-		return (min_axis <= boundary && max_axis > boundary) ||
-			(allow_coplanar && min_axis < boundary && max_axis == boundary)
-
+		return (min_axis <= boundary && max_axis > boundary) || (allow_coplanar && min_axis < boundary && max_axis == boundary)
 	case .neg_x,.neg_y,.neg_z:
-		return (min_axis < boundary && max_axis >= boundary) ||
-			(allow_coplanar && min_axis == boundary && max_axis > boundary)
-
+		return (min_axis < boundary && max_axis >= boundary) || (allow_coplanar && min_axis == boundary && max_axis > boundary)
 	case .extra:
 		return false
 	}
@@ -4424,10 +4786,15 @@ do_chunkering::proc(){
 	log.log(.Info, "free GPU mesh space = ", tg.free_list_space_lef(&g.w_map.chunks_in_mesh))
 	for !s.app_should_close{
 		did_work:=manage_all_w_map_q(&g.w_map)
+		oild_did_work:=atom.atomic_load(&g.w_map.did_work)
+		if did_work && oild_did_work{
+			update_w_map_draw_cmds_buff(&g.w_map)
+		}
 		if did_work{
 			atom.atomic_store_explicit(&g.w_map.did_work, did_work, .Release)
 		}else{
 			time.sleep(1 * time.Millisecond/10)
 		}
 	}
+	log.log(.Info,"stopping chunker thread")
 }

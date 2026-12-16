@@ -191,11 +191,15 @@ end_tracking_allocator::proc(tra_allocator:^mem.Tracking_Allocator){
 		for _, val in tra_allocator.allocation_map {
 			log.errorf("\n%v: Leaked %v bytes,err: %v , mode:%v\n", val.location, val.size,val.err,val.mode)
 			if val.size<256 {
+				
 				str_b:=cast([^]u8)val.memory
 				str_d:=str_b[:val.size]
 				str:=cast(string)str_d
 				fmt.print(str)
 			}
+		}
+		if len(tra_allocator.allocation_map) > 0 {
+			log.log(.Error,"found ",len(tra_allocator.allocation_map), "mem leaks")
 		}
 		mem.tracking_allocator_destroy(tra_allocator)
 	}

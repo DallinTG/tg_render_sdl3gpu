@@ -48,6 +48,7 @@ DF_PROCEDURAL_SKY_ENVIRONMENT :: Procedural_Sky_Environment{
     cloud_density = 0.62,
     cloud_scale = 1.0,
     cloud_speed = 0.012,
+	// cloud_speed = 0.0,
     cloud_coverage = 0.48,
 
     star_density = 1.0,
@@ -64,17 +65,18 @@ Procedural_Skybox :: struct {
     display_pipeline: [Sample_Count]^sdl.GPUGraphicsPipeline,
 
     resolution: u32,
+    player_world_position: Vec3,
     environment: Procedural_Sky_Environment,
 
     dirty: bool,
     refresh_interval: f32,
     refresh_elapsed: f32,
 }
-
 Procedural_Sky_Generate_Params :: struct #align(16) {
     face_forward: Vec4,
     face_right: Vec4,
     face_up: Vec4,
+    player_world_position: Vec4,
     sun_direction_time: Vec4,
     cloud_params: Vec4,
     day_horizon: Vec4,
@@ -463,4 +465,12 @@ procedural_skybox_draw :: proc(
     sdl.BindGPUFragmentSamplers(pass.render_pas, 0, &binding, 1)
     sdl.PushGPUFragmentUniformData(pass.frame_data.render_cmd_buf, 0, &params, size_of(params))
     sdl.DrawGPUPrimitives(pass.render_pas, 3, 1, 0, 0)
+}
+procedural_skybox_set_player_position :: proc(
+    sky: ^Procedural_Skybox,
+    position: Vec3,
+) {
+    if sky == nil {return}
+
+    sky.player_world_position = position
 }

@@ -82,7 +82,7 @@ do_player_client_stuff::proc(){
 		player.set_bloc_var += 1
 	}
 	tg.toggle_mouse_mode_on_input_event(g.window,.ESC)
-	log.log(.Debug,player.set_bloc_var)
+
 	hitbox_alinment:Hitbox_Alinment
 	sub_grid:Sub_Grid
 	item_hd:=g.temp_using_item_hd

@@ -99,6 +99,10 @@ Model_Data :: struct {
 	extra_count:int,
 	hit_boxes:[dynamic;6]Hit_Box,
 }
+Model_Data_Range :: struct {
+    pos: int,
+    size: int,
+}
 Mount_Type::enum u8 {
 	all,
 	floor,
@@ -108,7 +112,7 @@ Mount_Type::enum u8 {
 
 Sub_Model::struct{
 	is_used:bool,
-	sub_model:[][]Model_Data, // [sub_model_state][orientation]
+	sub_model:Model_Data_Range, // [sub_model_state][orientation]
 	type:DF_Block_Model_Types,
 }
 
@@ -152,52 +156,157 @@ model_data_has_geometry :: proc(model_data:Model_Data)->bool {
 	return false
 }
 
+// get_block_sub_model :: proc(
+// 	model:^Block_Model,
+// 	mount:Mount_Type,
+// 	sub_model_state:u8,
+// )->(sub_model:Sub_Model,selected_mount:Mount_Type,ok:bool) {
+// 
+// 	if mount > .hang {return}
+// 	state_index:=cast(int)sub_model_state
+// 
+// 	candidate:=model.Sub_Models[mount]
+// 	if candidate.is_used && state_index < len(candidate.sub_model) && len(candidate.sub_model[state_index]) > 0 {
+// 		return candidate,mount,true
+// 	}
+// 
+// 	if mount != .all {
+// 		candidate=model.Sub_Models[.all]
+// 		if candidate.is_used && state_index < len(candidate.sub_model) && len(candidate.sub_model[state_index]) > 0 {
+// 			return candidate,.all,true
+// 		}
+// 	}
+// 
+// 	return
+// }
+
 get_block_sub_model :: proc(
-	model:^Block_Model,
-	mount:Mount_Type,
-	sub_model_state:u8,
+    model:^Block_Model,
+    mount:Mount_Type,
+    sub_model_state:u8,
 )->(sub_model:Sub_Model,selected_mount:Mount_Type,ok:bool) {
 
-	if mount > .hang {return}
-	state_index:=cast(int)sub_model_state
+    if mount > .hang {return}
 
-	candidate:=model.Sub_Models[mount]
-	if candidate.is_used && state_index < len(candidate.sub_model) && len(candidate.sub_model[state_index]) > 0 {
-		return candidate,mount,true
-	}
+    state_index:=int(sub_model_state)
 
-	if mount != .all {
-		candidate=model.Sub_Models[.all]
-		if candidate.is_used && state_index < len(candidate.sub_model) && len(candidate.sub_model[state_index]) > 0 {
-			return candidate,.all,true
-		}
-	}
+    candidate:=model.Sub_Models[mount]
+    if candidate.is_used && state_index < candidate.sub_model.size {
+        range_index:=candidate.sub_model.pos+state_index
 
-	return
+        if range_index >= 0 && range_index < len(g.all_sub_modles) && g.all_sub_modles[range_index].size > 0 {
+            return candidate,mount,true
+        }
+    }
+
+    if mount != .all {
+        candidate=model.Sub_Models[.all]
+        if candidate.is_used && state_index < candidate.sub_model.size {
+            range_index:=candidate.sub_model.pos+state_index
+
+            if range_index >= 0 && range_index < len(g.all_sub_modles) && g.all_sub_modles[range_index].size > 0 {
+                return candidate,.all,true
+            }
+        }
+    }
+
+    return
 }
+
+
+// get_block_model_data_from_model :: proc(
+// 	model:^Block_Model,
+// 	block_state:Block_State,
+// )->(model_data:^Model_Data,ok:bool) {
+// 
+// 	sub_model,selected_mount,sub_model_ok:=get_block_sub_model(model,block_state.Mount_type,block_state.Sub_model_state)
+// 	if !sub_model_ok {return}
+// 
+// 	state_index:=cast(int)block_state.Sub_model_state
+// 	orientation:=cast(int)block_state.Orientation
+// 
+// 	if orientation >= len(sub_model.sub_model[state_index]) && selected_mount != .all {
+// 		sub_model=model.Sub_Models[.all]
+// 		if !sub_model.is_used || state_index >= len(sub_model.sub_model) || orientation >= len(sub_model.sub_model[state_index]) {return}
+// 	}
+// 
+// 	if orientation >= len(sub_model.sub_model[state_index]) {return}
+// 
+// 	model_data=&sub_model.sub_model[state_index][orientation]
+// 	ok=true
+// 	return
+// }
+
+
+// get_block_model_data_from_model :: proc(
+//     model:^Block_Model,
+//     block_state:Block_State,
+// )->(model_data:^Model_Data,ok:bool) {
+// 
+//     sub_model,selected_mount,sub_model_ok:=get_block_sub_model(
+//         model,
+//         block_state.Mount_type,
+//         block_state.Sub_model_state,
+//     )
+//     if !sub_model_ok {return}
+// 
+//     state_index:=int(block_state.Sub_model_state)
+//     orientation:=int(block_state.Orientation)
+// 
+//     range_index:=sub_model.sub_model.pos+state_index
+//     if range_index < 0 || range_index >= len(g.all_sub_modles) {return}
+// 
+//     data_range:=g.all_sub_modles[range_index]
+// 
+//     if orientation >= data_range.size && selected_mount != .all {
+//         sub_model=model.Sub_Models[.all]
+// 
+//         if !sub_model.is_used || state_index >= sub_model.sub_model.size {return}
+// 
+//         range_index=sub_model.sub_model.pos+state_index
+//         if range_index < 0 || range_index >= len(g.all_sub_modles) {return}
+// 
+//         data_range=g.all_sub_modles[range_index]
+//     }
+// 
+//     if orientation < 0 || orientation >= data_range.size {return}
+// 
+//     data_index:=data_range.pos+orientation
+//     if data_index < 0 || data_index >= len(g.all_block_models) {return}
+// 
+//     model_data=&g.all_block_models[data_index]
+//     ok=true
+//     return
+// }
 
 get_block_model_data_from_model :: proc(
 	model:^Block_Model,
 	block_state:Block_State,
 )->(model_data:^Model_Data,ok:bool) {
 
-	sub_model,selected_mount,sub_model_ok:=get_block_sub_model(model,block_state.Mount_type,block_state.Sub_model_state)
+	sub_model,selected_mount,sub_model_ok:=get_block_sub_model(
+		model,
+		block_state.Mount_type,
+		block_state.Sub_model_state,
+	)
 	if !sub_model_ok {return}
 
-	state_index:=cast(int)block_state.Sub_model_state
-	orientation:=cast(int)block_state.Orientation
+	state_index:=int(block_state.Sub_model_state)
+	orientation:=int(block_state.Orientation)
 
-	if orientation >= len(sub_model.sub_model[state_index]) && selected_mount != .all {
-		sub_model=model.Sub_Models[.all]
-		if !sub_model.is_used || state_index >= len(sub_model.sub_model) || orientation >= len(sub_model.sub_model[state_index]) {return}
+	model_data,ok=get_sub_model_data(sub_model,state_index,orientation)
+
+	if !ok && selected_mount != .all {
+		model_data,ok=get_sub_model_data(
+			model.Sub_Models[.all],
+			state_index,
+			orientation,
+		)
 	}
 
-	if orientation >= len(sub_model.sub_model[state_index]) {return}
-
-	model_data=&sub_model.sub_model[state_index][orientation]
-	ok=true
 	return
 }
+
 
 get_block_model_data :: proc(
 	item_hd:Item_HD,
@@ -405,14 +514,7 @@ face_is_fully_occluded_by_chain::proc(
 
 			model_data,model_data_ok:=get_block_model_data(block.item,block.state)
 			if model_data_ok {
-				if face_is_fully_occluded_at_offset(
-					face_pos,
-					model_data.hit_boxes[:],
-					plane_side,
-					face_direction,
-					relative_offset,
-					allow_coplanar,
-				) {
+				if face_is_fully_occluded_at_offset(face_pos, model_data.hit_boxes[:], plane_side, face_direction, relative_offset, allow_coplanar,) {
 					return true
 				}
 			}
@@ -731,7 +833,7 @@ generate_model_data_variants :: proc(
 	variant_indices:[]int=nil,
 	add_bounds_hitbox:bool=false,
 	world_aligned_uvs:bool=false,
-)->(models:[]Model_Data,ok:bool) {
+)->(models:Model_Data_Range,ok:bool) {
 
 	variant_count,variant_ok:=model_orientation_count(variant_type)
 	if !variant_ok || variant_type == .Stair_State {return}
@@ -744,7 +846,7 @@ generate_model_data_variants :: proc(
 	if len(variant_indices) > 0 {output_count=len(variant_indices)}
 
 	has_faces:=false
-
+	
 	for side_index in 0..<6 {
 		geometry_index:=source.cube_indices[cast(Model_Sides)side_index]
 		if geometry_index < -1 || geometry_index >= len(g.all_face_data) {
@@ -770,7 +872,8 @@ generate_model_data_variants :: proc(
 		return
 	}
 
-	models=make([]Model_Data,output_count)
+	// models=make([]Model_Data,output_count)
+	model_data_start := len(g.all_block_models)
 
 	df_var:=[6]int{2,3,0,1,4,5}
 
@@ -865,68 +968,144 @@ generate_model_data_variants :: proc(
 			})
 		}
 
-		models[model_index]=model_data
+		// models[model_index]=model_data
+		append(&g.all_block_models, model_data)
 	}
-
-	ok=true
+	models = Model_Data_Range{
+	    pos = model_data_start,
+	    size = output_count,
+	}
+	
+	ok = true
 	return
 }
 
 // `sources[state][mount]` contains the unrotated Model_Data for that state and mount.
 // Missing states must be initialized with model_data_init() so their face indices are -1.
+// generate_block_model_variants :: proc(
+// 	sources:[][Mount_Type]Model_Data,
+// 	variant_type:DF_Block_Model_Types,
+// 	result_type:DF_Block_Model_Types,
+// 	registry_id:reg.Reg_ID,
+// 	pivot:[3]f32={0.5,0.5,0.5},
+// )->(hd:Block_Model_HD,ok:bool) {
+// 
+// 	if len(sources) == 0 || len(sources) > 255 {return}
+// 
+// 	variant_count,variant_ok:=model_orientation_count(variant_type)
+// 	result_count,result_ok:=model_orientation_count(result_type)
+// 	if !variant_ok || !result_ok || variant_type == .Stair_State || result_type == .Stair_State || variant_count != result_count {return}
+// 
+// 	block_model:Block_Model
+// 	state_count:=0
+// 
+// 	for mount_index in 0..<4 {
+// 		mount:=cast(Mount_Type)mount_index
+// 		state_models:[][]Model_Data
+// 		is_used:=false
+// 
+// 		for state_index in 0..<len(sources) {
+// 			source:=sources[state_index][mount]
+// 			if !model_data_has_geometry(source) {continue}
+// 
+// 			variants,variants_ok:=generate_model_data_variants(source,variant_type,result_type,pivot)
+// 			if !variants_ok {return}
+// 
+// 			if !is_used {state_models=make([][]Model_Data,len(sources))}
+// 			state_models[state_index]=variants
+// 			is_used=true
+// 			state_count=max(state_count,state_index+1)
+// 		}
+// 
+// 		if is_used {
+// 			block_model.Sub_Models[mount]=Sub_Model{
+// 				is_used=true,
+// 				sub_model=state_models,
+// 				type=result_type,
+// 			}
+// 		}
+// 	}
+// 
+// 	if state_count == 0 {return}
+// 
+// 	block_model.model_count=cast(u8)state_count
+// 
+// 	tg.update_indexed_gpu_data(&g.geometry_facees)
+// 
+// 	hd=reg.add(&g.block_model_reg,block_model,registry_id)
+// 	ok=true
+// 	return
+// }
 generate_block_model_variants :: proc(
-	sources:[][Mount_Type]Model_Data,
-	variant_type:DF_Block_Model_Types,
-	result_type:DF_Block_Model_Types,
-	registry_id:reg.Reg_ID,
-	pivot:[3]f32={0.5,0.5,0.5},
+    sources:[][Mount_Type]Model_Data,
+    variant_type:DF_Block_Model_Types,
+    result_type:DF_Block_Model_Types,
+    registry_id:reg.Reg_ID,
+    pivot:[3]f32={0.5,0.5,0.5},
 )->(hd:Block_Model_HD,ok:bool) {
 
-	if len(sources) == 0 || len(sources) > 255 {return}
+    if len(sources)==0 || len(sources)>255 {return}
 
-	variant_count,variant_ok:=model_orientation_count(variant_type)
-	result_count,result_ok:=model_orientation_count(result_type)
-	if !variant_ok || !result_ok || variant_type == .Stair_State || result_type == .Stair_State || variant_count != result_count {return}
+    variant_count,variant_ok:=model_orientation_count(variant_type)
+    result_count,result_ok:=model_orientation_count(result_type)
+    if !variant_ok || !result_ok || variant_type == .Stair_State || result_type == .Stair_State || variant_count != result_count {return}
 
-	block_model:Block_Model
-	state_count:=0
+    state_ranges:[4][255]Model_Data_Range
+    mount_used:[4]bool
+    state_count:=0
 
-	for mount_index in 0..<4 {
-		mount:=cast(Mount_Type)mount_index
-		state_models:[][]Model_Data
-		is_used:=false
+    // Generate all model data.
+    for mount_index in 0..<4 {
+        mount:=cast(Mount_Type)mount_index
 
-		for state_index in 0..<len(sources) {
-			source:=sources[state_index][mount]
-			if !model_data_has_geometry(source) {continue}
+        for state_index in 0..<len(sources) {
+            source:=sources[state_index][mount]
+            if !model_data_has_geometry(source) {continue}
 
-			variants,variants_ok:=generate_model_data_variants(source,variant_type,result_type,pivot)
-			if !variants_ok {return}
+            model_range,variants_ok:=generate_model_data_variants(
+                source,
+                variant_type,
+                result_type,
+                pivot,
+            )
+            if !variants_ok {return}
 
-			if !is_used {state_models=make([][]Model_Data,len(sources))}
-			state_models[state_index]=variants
-			is_used=true
-			state_count=max(state_count,state_index+1)
-		}
+            state_ranges[mount_index][state_index]=model_range
+            mount_used[mount_index]=true
+            state_count=max(state_count,state_index+1)
+        }
+    }
 
-		if is_used {
-			block_model.Sub_Models[mount]=Sub_Model{
-				is_used=true,
-				sub_model=state_models,
-				type=result_type,
-			}
-		}
-	}
+    if state_count==0 {return}
 
-	if state_count == 0 {return}
+    block_model:Block_Model
 
-	block_model.model_count=cast(u8)state_count
+    // Store state ranges in the global descriptor array.
+    for mount_index in 0..<4 {
+        if !mount_used[mount_index] {continue}
 
-	tg.update_indexed_gpu_data(&g.geometry_facees)
+        sub_model_pos:=len(g.all_sub_modles)
 
-	hd=reg.add(&g.block_model_reg,block_model,registry_id)
-	ok=true
-	return
+        for state_index in 0..<len(sources) {
+            append(&g.all_sub_modles,state_ranges[mount_index][state_index])
+        }
+
+        mount:=cast(Mount_Type)mount_index
+
+        block_model.Sub_Models[mount]=Sub_Model{
+            is_used=true,
+            sub_model= {pos = sub_model_pos,size = len(sources)},
+            type=result_type,
+        }
+    }
+
+    block_model.model_count=cast(u8)state_count
+
+    tg.update_indexed_gpu_data(&g.geometry_facees)
+
+    hd=reg.add(&g.block_model_reg,block_model,registry_id)
+    ok=true
+    return
 }
 
 generate_rot_xz_variants :: proc(
@@ -1094,6 +1273,30 @@ create_slab_face_geometry :: proc()->Block_Model_HD {
 	}
 
 	return hd
+}
+
+get_sub_model_data :: proc(
+	sub_model:Sub_Model,
+	state_index:int,
+	orientation:int,
+)->(model_data:^Model_Data,ok:bool) {
+
+	if !sub_model.is_used || state_index < 0 || state_index >= sub_model.sub_model.size || orientation < 0 {
+		return
+	}
+
+	range_index:=sub_model.sub_model.pos+state_index
+	if range_index < 0 || range_index >= len(g.all_sub_modles) {return}
+
+	data_range:=g.all_sub_modles[range_index]
+	if orientation >= data_range.size {return}
+
+	data_index:=data_range.pos+orientation
+	if data_index < 0 || data_index >= len(g.all_block_models) {return}
+
+	model_data=&g.all_block_models[data_index]
+	ok=true
+	return
 }
 
 Stair_Face_Rect :: struct {
@@ -1532,44 +1735,95 @@ stair_variant_indices :: proc(sub_model_state:Stair_Sub_Model_State)->(indices:[
 	}
 	return
 }
+// 
+// create_stair_face_geometry :: proc() -> Block_Model_HD {
+// 
+// 	stair_models:=make([][]Model_Data,3)
+// 
+// 	for sub_state_index in 0..<3 {
+// 		sub_state:=cast(Stair_Sub_Model_State)sub_state_index
+// 		source:=stair_create_source_model(sub_state)
+// 		variant_indices,variant_count:=stair_variant_indices(sub_state)
+// 		variants,variants_ok:=generate_model_data_variants(
+// 			source,
+// 			.Rot_XYZRM_Block_State,
+// 			.Rot_XYZRM_Block_State,
+// 			{0.5,0.5,0.5},
+// 			variant_indices[:variant_count],
+// 			true,
+// 			true,
+// 		)
+// 		if !variants_ok {
+// 			log.log(.Error,"Stair model variant generation failed",sub_state_index)
+// 			return {}
+// 		}
+// 		stair_models[sub_state_index]=variants
+// 	}
+// 
+// 	tg.update_indexed_gpu_data(&g.geometry_facees)
+// 
+// 	block_model:Block_Model
+// 	block_model.model_count=3
+// 	block_model.Sub_Models[.all]=Sub_Model{
+// 		is_used=true,
+// 		sub_model=stair_models,
+// 		type=.Stair_State,
+// 	}
+// 
+// 	hd:=reg.add(&g.block_model_reg,block_model,reg.id(DF_Block_Model_Types.Stair_State))
+// 	return hd
+// }
 
 create_stair_face_geometry :: proc() -> Block_Model_HD {
 
-	stair_models:=make([][]Model_Data,3)
+    stair_ranges:[3]Model_Data_Range
 
-	for sub_state_index in 0..<3 {
-		sub_state:=cast(Stair_Sub_Model_State)sub_state_index
-		source:=stair_create_source_model(sub_state)
-		variant_indices,variant_count:=stair_variant_indices(sub_state)
-		variants,variants_ok:=generate_model_data_variants(
-			source,
-			.Rot_XYZRM_Block_State,
-			.Rot_XYZRM_Block_State,
-			{0.5,0.5,0.5},
-			variant_indices[:variant_count],
-			true,
-			true,
-		)
-		if !variants_ok {
-			log.log(.Error,"Stair model variant generation failed",sub_state_index)
-			return {}
-		}
-		stair_models[sub_state_index]=variants
-	}
+    for sub_state_index in 0..<3 {
+        sub_state:=cast(Stair_Sub_Model_State)sub_state_index
+        source:=stair_create_source_model(sub_state)
+        variant_indices,variant_count:=stair_variant_indices(sub_state)
 
-	tg.update_indexed_gpu_data(&g.geometry_facees)
+        model_range,variants_ok:=generate_model_data_variants(
+            source,
+            .Rot_XYZRM_Block_State,
+            .Rot_XYZRM_Block_State,
+            {0.5,0.5,0.5},
+            variant_indices[:variant_count],
+            true,
+            true,
+        )
 
-	block_model:Block_Model
-	block_model.model_count=3
-	block_model.Sub_Models[.all]=Sub_Model{
-		is_used=true,
-		sub_model=stair_models,
-		type=.Stair_State,
-	}
+        if !variants_ok {
+            log.log(.Error,"Stair model variant generation failed",sub_state_index)
+            return {}
+        }
 
-	hd:=reg.add(&g.block_model_reg,block_model,reg.id(DF_Block_Model_Types.Stair_State))
-	return hd
+        stair_ranges[sub_state_index]=model_range
+    }
+
+    sub_models_start:=len(g.all_sub_modles)
+
+    for sub_state_index in 0..<3 {
+        append(&g.all_sub_modles,stair_ranges[sub_state_index])
+    }
+
+    tg.update_indexed_gpu_data(&g.geometry_facees)
+
+    block_model:Block_Model
+    block_model.model_count=3
+    block_model.Sub_Models[.all]=Sub_Model{
+        is_used=true,
+        sub_model = {pos = sub_models_start, size = 3},
+        type=.Stair_State,
+    }
+
+    return reg.add(
+        &g.block_model_reg,
+        block_model,
+        reg.id(DF_Block_Model_Types.Stair_State),
+    )
 }
+
 
 stair_sub_model_state :: proc(state:Stair_State)->u8 {
 	switch state.shape {

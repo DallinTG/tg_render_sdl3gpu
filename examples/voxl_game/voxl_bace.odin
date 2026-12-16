@@ -773,6 +773,147 @@ mount_type_from_side :: proc(side:Model_Sides)->(mount:Mount_Type,ok:bool) {
 	return
 }
 
+// get_block_placement_info :: proc(
+// 	w_map:^Map,
+// 	ray_i:Block_Ray_Cast_Info,
+// 	item_hd:Item_HD,
+// 	model_variant:int=0,
+// 	hitbox_alignment:Hitbox_Alinment=.snap_to_cell,
+// 	sub_grid:Sub_Grid=.grid_1x1,
+// 	sub_model_state:u8=0,
+// )->(info:Block_Placement_Info,ok:bool) {
+// 
+// 	ray:=ray_i
+// 	b,b_ok:=reg.get(&g.item_reg,item_hd)
+// 	if !b_ok {return}
+// 
+// 	if ray.enter_side == .extra {return}
+// 
+// 	offset:=model_side_to_offset(ray.enter_side)
+// 	temp_chunk_pos,temp_pos_in_chunk:=offset_chunk_and_local_pos(ray.chunk_pos,ray.pos_in_chunk,offset)
+// 
+// 	mod,mod_ok:=reg.get(&g.block_model_reg,b.model)
+// 	if !mod_ok {return}
+// 
+// 	requested_mount,mount_ok:=mount_type_from_side(ray.enter_side)
+// 	if !mount_ok {return}
+// 
+// 	facing:=OPPOSITE_MODEL_SIDE_r[get_horizontal_model_side_from_look(ray.look)]
+// 	facing_3d:=OPPOSITE_MODEL_SIDE_r[get_model_side_from_look(ray.look)]
+// 
+// 	hit_y:=ray.w_pos.y-math.floor(ray.w_pos.y)
+// 	upside_down:=hit_y >= .5
+// 
+// 	#partial switch ray.enter_side {
+// 	case .pos_y:
+// 		upside_down=false
+// 	case .neg_y:
+// 		upside_down=true
+// 	}
+// 
+// 	selected_sub_state:=sub_model_state
+// 
+// 	sub_model,_,sub_model_ok:=get_block_sub_model(mod,requested_mount,selected_sub_state)
+// 	if !sub_model_ok {return}
+// 
+// 	orientation_index:=0
+// 
+// 	switch sub_model.type {
+// 	case .Bace_Block_State:
+// 		orientation_index=0
+// 
+// 	case .Rot_XZ_Block_State:
+// 		rotation:=model_side_to_xz_rotation(facing)
+// 		orientation_index=cast(int)rotation.Orientation
+// 
+// 	case .Rot_XYZ_Block_State:
+// 		orientation_index=cast(int)model_side_to_xyz_variant(facing_3d)
+// 
+// 	case .Rot_XYZR_Block_State:
+// 		orientation_index=cast(int)model_side_to_xyz_variant(facing_3d)*4+positive_mod_int(model_variant,4)
+// 
+// 	case .Rot_XYZRM_Block_State:
+// 		orientation_index=cast(int)model_side_to_xyz_variant(facing_3d)*8+positive_mod_int(model_variant,8)
+// 
+// 	case .Slab_States:
+// 		orientation_index=positive_mod_int(model_variant,6)
+// 
+// 	case .Stair_State:
+// // 		rotation:=model_side_to_xz_rotation(facing)
+// // 		shape:=get_stair_shape_from_neighbors(w_map,temp_chunk_pos,temp_pos_in_chunk,facing,upside_down)
+// // 		orientation_index=cast(int)rotation.Orientation
+// // 		selected_sub_state=cast(u8)shape
+// // 
+// // 		if upside_down {
+// // 			selected_sub_state+=5
+// // 		}
+// // 
+// // 		sub_model,_,sub_model_ok=get_block_sub_model(mod,requested_mount,selected_sub_state)
+// // 		if !sub_model_ok || sub_model.type != .Stair_State {return}
+// 
+// 		rotation:=model_side_to_xz_rotation(facing)
+// 		shape:=get_stair_shape_from_neighbors(w_map,temp_chunk_pos,temp_pos_in_chunk,facing,upside_down)
+// 	
+// 		stair_state:=Stair_State{
+// 			facing=cast(Stair_Facing)rotation.Orientation,
+// 			shape=shape,
+// 			upside_down=upside_down,
+// 		}
+// 	
+// 		orientation_index=cast(int)stair_orientation(stair_state)
+// 		selected_sub_state=stair_sub_model_state(stair_state)
+// 	
+// 		sub_model,_,sub_model_ok=get_block_sub_model(mod,requested_mount,selected_sub_state)
+// 		if !sub_model_ok || sub_model.type != .Stair_State {return}
+// 	}
+// 
+// 	state_index:=cast(int)selected_sub_state
+// 	if state_index >= sub_model.sub_model.pos+sub_model.sub_model.size {return}
+// 	if orientation_index >= len(sub_model.sub_model[state_index]) {return}
+// 
+// 	state:Block_State={}
+// 	state.Mount_type=requested_mount
+// 	state.Sub_model_state=selected_sub_state
+// 	state.Orientation=cast(u8)orientation_index
+// 
+// 	model_data:=&sub_model.sub_model[state_index][orientation_index]
+// 
+// 	base_voxel_pos:=temp_chunk_pos*CHUNK_SIZE+cast([3]int)temp_pos_in_chunk
+// 	target_origin:=cast([3]f32)ray.chunk_pos*CHUNK_SIZE+cast([3]f32)ray.pos_in_chunk
+// 	target_offset:=block_offset_from_u16(ray.block.state.offset)
+// 
+// 	voxel_pos,hitbox_offset,offset_ok:=get_hitbox_placement(
+// 		model_data,
+// 		ray.enter_side,
+// 		hitbox_alignment,
+// 		sub_grid,
+// 		base_voxel_pos,
+// 		target_origin,
+// 		target_offset,
+// 		ray.hit_box,
+// 		ray.w_pos,
+// 	)
+// 	if !offset_ok {return}
+// 
+// 	temp_chunk_pos=pos_to_chunck_pos(cast([3]f32)voxel_pos)
+// 	temp_pos_in_chunk=cast([3]u8)(voxel_pos-temp_chunk_pos*CHUNK_SIZE)
+// 	world_pos:=cast([3]f32)temp_chunk_pos*CHUNK_SIZE+cast([3]f32)temp_pos_in_chunk
+// 
+// 	state.offset=hitbox_offset
+// 	
+// 	can_place,overlap:=can_place_block_at(w_map,item_hd,state,model_data,voxel_pos)
+// 	
+// 	info.chunk_pos=temp_chunk_pos
+// 	info.pos_in_chunk=temp_pos_in_chunk
+// 	info.world_pos=world_pos
+// 	info.state=state
+// 	info.item=b.handle
+// 	info.can_place=can_place
+// 	info.overlap=overlap
+// 	
+// 	return info,true
+// }
+
 get_block_placement_info :: proc(
 	w_map:^Map,
 	ray_i:Block_Ray_Cast_Info,
@@ -813,7 +954,7 @@ get_block_placement_info :: proc(
 
 	selected_sub_state:=sub_model_state
 
-	sub_model,_,sub_model_ok:=get_block_sub_model(mod,requested_mount,selected_sub_state)
+	sub_model,selected_mount,sub_model_ok:=get_block_sub_model(mod,requested_mount,selected_sub_state)
 	if !sub_model_ok {return}
 
 	orientation_index:=0
@@ -839,44 +980,46 @@ get_block_placement_info :: proc(
 		orientation_index=positive_mod_int(model_variant,6)
 
 	case .Stair_State:
-// 		rotation:=model_side_to_xz_rotation(facing)
-// 		shape:=get_stair_shape_from_neighbors(w_map,temp_chunk_pos,temp_pos_in_chunk,facing,upside_down)
-// 		orientation_index=cast(int)rotation.Orientation
-// 		selected_sub_state=cast(u8)shape
-// 
-// 		if upside_down {
-// 			selected_sub_state+=5
-// 		}
-// 
-// 		sub_model,_,sub_model_ok=get_block_sub_model(mod,requested_mount,selected_sub_state)
-// 		if !sub_model_ok || sub_model.type != .Stair_State {return}
-
 		rotation:=model_side_to_xz_rotation(facing)
 		shape:=get_stair_shape_from_neighbors(w_map,temp_chunk_pos,temp_pos_in_chunk,facing,upside_down)
-	
+
 		stair_state:=Stair_State{
 			facing=cast(Stair_Facing)rotation.Orientation,
 			shape=shape,
 			upside_down=upside_down,
 		}
-	
+
 		orientation_index=cast(int)stair_orientation(stair_state)
 		selected_sub_state=stair_sub_model_state(stair_state)
-	
-		sub_model,_,sub_model_ok=get_block_sub_model(mod,requested_mount,selected_sub_state)
+
+		sub_model,selected_mount,sub_model_ok=get_block_sub_model(mod,requested_mount,selected_sub_state)
 		if !sub_model_ok || sub_model.type != .Stair_State {return}
 	}
 
-	state_index:=cast(int)selected_sub_state
-	if state_index >= len(sub_model.sub_model) {return}
-	if orientation_index >= len(sub_model.sub_model[state_index]) {return}
+	state_index:=int(selected_sub_state)
+	
+	model_data,model_data_ok:=get_sub_model_data(
+		sub_model,
+		state_index,
+		orientation_index,
+	)
+	
+	// Fall back to the .all mount if the requested orientation is unavailable.
+	if !model_data_ok && selected_mount != .all {
+		sub_model=mod.Sub_Models[.all]
+		model_data,model_data_ok=get_sub_model_data(
+			sub_model,
+			state_index,
+			orientation_index,
+		)
+	}
+	
+	if !model_data_ok {return}
 
 	state:Block_State={}
 	state.Mount_type=requested_mount
 	state.Sub_model_state=selected_sub_state
 	state.Orientation=cast(u8)orientation_index
-
-	model_data:=&sub_model.sub_model[state_index][orientation_index]
 
 	base_voxel_pos:=temp_chunk_pos*CHUNK_SIZE+cast([3]int)temp_pos_in_chunk
 	target_origin:=cast([3]f32)ray.chunk_pos*CHUNK_SIZE+cast([3]f32)ray.pos_in_chunk
@@ -900,9 +1043,9 @@ get_block_placement_info :: proc(
 	world_pos:=cast([3]f32)temp_chunk_pos*CHUNK_SIZE+cast([3]f32)temp_pos_in_chunk
 
 	state.offset=hitbox_offset
-	
+
 	can_place,overlap:=can_place_block_at(w_map,item_hd,state,model_data,voxel_pos)
-	
+
 	info.chunk_pos=temp_chunk_pos
 	info.pos_in_chunk=temp_pos_in_chunk
 	info.world_pos=world_pos
@@ -910,7 +1053,7 @@ get_block_placement_info :: proc(
 	info.item=b.handle
 	info.can_place=can_place
 	info.overlap=overlap
-	
+
 	return info,true
 }
 

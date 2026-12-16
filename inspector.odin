@@ -40,17 +40,15 @@ Field_Type::enum{
 	float,
 }
 
-selected := 0
-inspector:Inspector
 
-inspect :: proc() {
-	inspector.parent = s
-	collect_fields(&inspector)
-	for field in inspector.fields{
-		fmt.print("new_fild:=",field,"\n\n")
-	}
 
-}
+// inspect :: proc() {
+// 	inspector.parent = s
+// 	collect_fields(&inspector)
+// 	for field in inspector.fields{
+// 		fmt.print("new_fild:=",field,"\n\n")
+// 	}
+// }
 
 // collect_fields :: proc(fields: ^[dynamic]Field, value: any, tag: reflect.Struct_Tag, depth := 0) {
 // 	for field in reflect.struct_fields_zipped(value.id) {

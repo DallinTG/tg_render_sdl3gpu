@@ -226,6 +226,13 @@ Variant_Set_Type::enum u8{
 
 
 init_all_item_data::proc(){
+	// reserve(&g.all_block_models,10000)
+	// reserve(&g.all_sub_modles,10000)
+
+	mem.dynamic_arena_init(&g.string_arena_raw)
+	g.string_arena=mem.dynamic_arena_allocator(&g.string_arena_raw)
+
+
 	init_texture_facees()
 	init_geometry_facees()
 	g.cube_face_geometry =  create_cube_face_geometry()
@@ -489,7 +496,7 @@ reg_items::proc(){
 		if .has_stone_v in mat.material_tags{
 			{
 				texture:=add_texture_face(reg.id(mat.tex_id),{1,1,1,1})
-				name:=st.concatenate({mat.name," Stone"})
+				name:=st.concatenate({mat.name," Stone"},g.string_arena)
 				item:Item_Info={
 					name = name,
 					tags = {.Is_Solid,.Is_Opaque,.Is_Block,},
@@ -503,7 +510,7 @@ reg_items::proc(){
 			}
 			{
 				texture:=add_texture_face(reg.id(mat.tex_id),{1,1,1,1},mask_tex_id = Textures_Dat[.Medium_Brick_Mask].id,mask_tint_l={.9,.9,1,1},mask_tint_d={1,1,.9,1})
-				name:=st.concatenate({mat.name," Medium Brick"})
+				name:=st.concatenate({mat.name," Medium Brick"},g.string_arena)
 				item:Item_Info={
 					name = name,
 					tags = {.Is_Solid,.Is_Opaque,.Is_Block,},
@@ -517,7 +524,7 @@ reg_items::proc(){
 			}
 			{
 				texture:=add_texture_face(reg.id(mat.tex_id),{1,1,1,1},mask_tex_id = Textures_Dat[.Small_Brick_Mask].id,mask_tint_l={.9,.9,1,1},mask_tint_d={1,1,.9,1})
-				name:=st.concatenate({mat.name," Small Brick"})
+				name:=st.concatenate({mat.name," Small Brick"},g.string_arena)
 				item:Item_Info={
 					name = name,
 					tags = {.Is_Solid,.Is_Opaque,.Is_Block,},
@@ -531,7 +538,7 @@ reg_items::proc(){
 			}
 			{
 				texture:=add_texture_face(reg.id(mat.tex_id),{1,1,1,1},mask_tex_id = Textures_Dat[.Small_Cobblestone_Mask].id,mask_tint_l={.9,.9,1,1},mask_tint_d={1,1,.9,1})
-				name:=st.concatenate({mat.name," Cobblestone"})
+				name:=st.concatenate({mat.name," Cobblestone"},g.string_arena)
 				item:Item_Info={
 					name = name,
 					tags = {.Is_Solid,.Is_Opaque,.Is_Block,},
@@ -545,7 +552,7 @@ reg_items::proc(){
 			}
 			{
 				texture:=add_texture_face(reg.id(mat.tex_id),{1,1,1,1},mask_tex_id = Textures_Dat[.Polished_Mask].id,mask_tint_l={.9,.9,1,1},mask_tint_d={1,1,.9,1})
-				name:=st.concatenate({mat.name," Polished"})
+				name:=st.concatenate({mat.name," Polished"},g.string_arena)
 				item:Item_Info={
 					name = name,
 					tags = {.Is_Solid,.Is_Opaque,.Is_Block,},
@@ -559,7 +566,7 @@ reg_items::proc(){
 			}
 			{
 				texture:=add_texture_face(reg.id(mat.tex_id),{1,1,1,1},mask_tex_id = Textures_Dat[.Large_Square_Tiles_Mask].id,mask_tint_l={.9,.9,1,1},mask_tint_d={1,1,.9,1})
-				name:=st.concatenate({mat.name," Large Square Tiles"})
+				name:=st.concatenate({mat.name," Large Square Tiles"},g.string_arena)
 				item:Item_Info={
 					name = name,
 					tags = {.Is_Solid,.Is_Opaque,.Is_Block,},
@@ -573,7 +580,7 @@ reg_items::proc(){
 			}
 			{
 				texture:=add_texture_face(reg.id(mat.tex_id),{1,1,1,1},mask_tex_id = Textures_Dat[.Large_Square_Tiles_Mask].id,mask_tint_l={.9,.9,1,1},mask_tint_d={1,1,.9,1})
-				name:=st.concatenate({mat.name," Large Square Tiles Slab"})
+				name:=st.concatenate({mat.name," Large Square Tiles Slab"},g.string_arena)
 				item:Item_Info={
 					name = name,
 					tags = {.Is_Solid,.Is_Opaque,.Is_Block,},
@@ -591,7 +598,7 @@ reg_items::proc(){
 			}
 			{
 				texture:=add_texture_face(reg.id(mat.tex_id),{1,1,1,1},mask_tex_id = Textures_Dat[.Large_Square_Tiles_Mask].id,mask_tint_l={.9,.9,1,1},mask_tint_d={1,1,.9,1})
-				name:=st.concatenate({mat.name," Large Square Tiles Stair"})
+				name:=st.concatenate({mat.name," Large Square Tiles Stair"},g.string_arena)
 				item:Item_Info={
 					name = name,
 					tags = {.Is_Solid,.Is_Opaque,.Is_Block,},
@@ -719,4 +726,11 @@ item_info_list_ui_box_click::proc(ui_box_handle:tg.UI_Box_Handle){
 			ui_box.last_interact = s.time.time
 		}
 	}
+}
+
+
+cleane_up_registryes::proc(){
+	reg.destroy(&g.item_reg)
+	reg.destroy(&g.material_reg)
+	reg.destroy(&g.block_model_reg)
 }

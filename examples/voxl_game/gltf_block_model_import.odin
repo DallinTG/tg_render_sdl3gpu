@@ -295,7 +295,7 @@ gltf_create_model_data_variants :: proc(
 	add_bounds_hitbox:bool,
 	custom_hit_boxes:[]Hit_Box,
 	world_aligned_uvs:bool=false,
-)->(models:[]Model_Data,ok:bool) {
+)->(models:Model_Data_Range,ok:bool) {
 	texture_slots:Gltf_Texture_Slots
 
 	_,variant_ok:=model_orientation_count(model_type)
@@ -434,7 +434,7 @@ gltf_import_file_state :: proc(
 	add_bounds_hitbox:bool,
 	custom_hit_boxes:[]Hit_Box,
 	world_aligned_uvs:bool=false,
-)->(models:[]Model_Data,ok:bool) {
+)->(models:Model_Data_Range,ok:bool) {
 	if len(path) == 0 {return}
 
 	path_bytes,path_cstr:=gltf_make_cstring(path)
@@ -465,6 +465,37 @@ gltf_import_file_state :: proc(
 
 // Single-source data loader retained for callers that already parsed cgltf data.
 // It registers the imported model as state 0 of the .all mount form.
+// create_block_model_from_gltf_data :: proc(
+// 	data:^cgltf.data,
+// 	model_type:DF_Block_Model_Types,
+// 	registry_id:reg.Reg_ID,
+// 	unit_scale:f32=1.0,
+// 	pivot:[3]f32={0.5,0.5,0.5},
+// 	add_bounds_hitbox:bool=true,
+// 	custom_hit_boxes:[]Hit_Box=nil,
+// )->(hd:Block_Model_HD,ok:bool) {
+// 
+// 	models,models_ok:=gltf_create_model_data_variants(data,model_type,unit_scale,pivot,add_bounds_hitbox,custom_hit_boxes)
+// 	if !models_ok {return}
+// 
+// 	state_models:=make([][]Model_Data,1)
+// 	state_models[0]=models
+// 
+// 	block_model:Block_Model
+// 	block_model.model_count=1
+// 	block_model.Sub_Models[.all]=Sub_Model{
+// 		is_used=true,
+// 		sub_model=state_models,
+// 		type=model_type,
+// 	}
+// 
+// 	tg.update_indexed_gpu_data(&g.geometry_facees)
+// 
+// 	hd=reg.add(&g.block_model_reg,block_model,registry_id)
+// 	ok=true
+// 	return
+// }
+
 create_block_model_from_gltf_data :: proc(
 	data:^cgltf.data,
 	model_type:DF_Block_Model_Types,
@@ -475,17 +506,17 @@ create_block_model_from_gltf_data :: proc(
 	custom_hit_boxes:[]Hit_Box=nil,
 )->(hd:Block_Model_HD,ok:bool) {
 
-	models,models_ok:=gltf_create_model_data_variants(data,model_type,unit_scale,pivot,add_bounds_hitbox,custom_hit_boxes)
+	model_range,models_ok:=gltf_create_model_data_variants(data,model_type,unit_scale,pivot,add_bounds_hitbox,custom_hit_boxes)
 	if !models_ok {return}
 
-	state_models:=make([][]Model_Data,1)
-	state_models[0]=models
+	sub_model_pos:=len(g.all_sub_modles)
+	append(&g.all_sub_modles,model_range)
 
 	block_model:Block_Model
 	block_model.model_count=1
 	block_model.Sub_Models[.all]=Sub_Model{
 		is_used=true,
-		sub_model=state_models,
+		sub_model = {pos = sub_model_pos,size = 1},
 		type=model_type,
 	}
 
@@ -496,8 +527,78 @@ create_block_model_from_gltf_data :: proc(
 	return
 }
 
+
 // Each outer entry is one Sub_model_state. Each inner enum entry is the path
 // for that state and Mount_Type. An empty path means that mount/state is absent.
+// create_block_model_from_gltf_file :: proc(
+// 	paths:[][Mount_Type]string,
+// 	model_type:DF_Block_Model_Types,
+// 	registry_id:reg.Reg_ID,
+// 	unit_scale:f32=1.0,
+// 	pivot:[3]f32={0.5,0.5,0.5},
+// 	add_bounds_hitbox:bool=true,
+// 	custom_hit_boxes:[]Hit_Box=nil,
+// 	world_aligned_uvs:bool=false,
+// )->(hd:Block_Model_HD,ok:bool) {
+// 
+// 	if len(paths) == 0 || len(paths) > 255 || unit_scale == 0 {return}
+// 
+// 	variant_count,variant_ok:=model_orientation_count(model_type)
+// 	if !variant_ok || model_type == .Stair_State {return}
+// 
+// 	block_model:Block_Model
+// 	state_count:=0
+// 
+// 	for mount_index in 0..<4 {
+// 		mount:=cast(Mount_Type)mount_index
+// 		state_models:[][]Model_Data
+// 		is_used:=false
+// 
+// 		for state_index in 0..<len(paths) {
+// 			path:=paths[state_index][mount]
+// 			if len(path) == 0 {continue}
+// 
+// 			models,models_ok:=gltf_import_file_state(path,model_type,unit_scale,pivot,add_bounds_hitbox,custom_hit_boxes,world_aligned_uvs)
+// 			if !models_ok {return}
+// 			if len(models) != variant_count {return}
+// 
+// 			if !is_used {state_models=make([][]Model_Data,len(paths))}
+// 			state_models[state_index]=models
+// 			is_used=true
+// 			state_count=max(state_count,state_index+1)
+// 		}
+// 
+// 		if is_used {
+// 			block_model.Sub_Models[mount]=Sub_Model{
+// 				is_used=true,
+// 				sub_model=state_models,
+// 				type=model_type,
+// 			}
+// 		}
+// 	}
+// 
+// 	any_form:=false
+// 	for mount_index in 0..<4 {
+// 		if block_model.Sub_Models[cast(Mount_Type)mount_index].is_used {
+// 			any_form=true
+// 			break
+// 		}
+// 	}
+// 
+// 	if !any_form {
+// 		log.log(.Error,"GLTF importer: no model paths were supplied")
+// 		return
+// 	}
+// 
+// 	block_model.model_count=cast(u8)state_count
+// 
+// 	tg.update_indexed_gpu_data(&g.geometry_facees)
+// 
+// 	hd=reg.add(&g.block_model_reg,block_model,registry_id)
+// 	ok=true
+// 	return
+// }
+
 create_block_model_from_gltf_file :: proc(
 	paths:[][Mount_Type]string,
 	model_type:DF_Block_Model_Types,
@@ -509,53 +610,63 @@ create_block_model_from_gltf_file :: proc(
 	world_aligned_uvs:bool=false,
 )->(hd:Block_Model_HD,ok:bool) {
 
-	if len(paths) == 0 || len(paths) > 255 || unit_scale == 0 {return}
+	if len(paths)==0 || len(paths)>255 || unit_scale==0 {return}
 
 	variant_count,variant_ok:=model_orientation_count(model_type)
-	if !variant_ok || model_type == .Stair_State {return}
+	if !variant_ok || model_type==.Stair_State {return}
 
-	block_model:Block_Model
+	state_ranges:[4][255]Model_Data_Range
+	mount_used:[4]bool
 	state_count:=0
 
 	for mount_index in 0..<4 {
 		mount:=cast(Mount_Type)mount_index
-		state_models:[][]Model_Data
-		is_used:=false
 
 		for state_index in 0..<len(paths) {
 			path:=paths[state_index][mount]
-			if len(path) == 0 {continue}
+			if len(path)==0 {continue}
 
-			models,models_ok:=gltf_import_file_state(path,model_type,unit_scale,pivot,add_bounds_hitbox,custom_hit_boxes,world_aligned_uvs)
+			model_range,models_ok:=gltf_import_file_state(
+				path,
+				model_type,
+				unit_scale,
+				pivot,
+				add_bounds_hitbox,
+				custom_hit_boxes,
+				world_aligned_uvs,
+			)
 			if !models_ok {return}
-			if len(models) != variant_count {return}
+			if model_range.size!=variant_count {return}
 
-			if !is_used {state_models=make([][]Model_Data,len(paths))}
-			state_models[state_index]=models
-			is_used=true
+			state_ranges[mount_index][state_index]=model_range
+			mount_used[mount_index]=true
 			state_count=max(state_count,state_index+1)
 		}
-
-		if is_used {
-			block_model.Sub_Models[mount]=Sub_Model{
-				is_used=true,
-				sub_model=state_models,
-				type=model_type,
-			}
-		}
 	}
 
-	any_form:=false
-	for mount_index in 0..<4 {
-		if block_model.Sub_Models[cast(Mount_Type)mount_index].is_used {
-			any_form=true
-			break
-		}
-	}
-
-	if !any_form {
+	if state_count==0 {
 		log.log(.Error,"GLTF importer: no model paths were supplied")
 		return
+	}
+
+	block_model:Block_Model
+
+	for mount_index in 0..<4 {
+		if !mount_used[mount_index] {continue}
+
+		sub_model_pos:=len(g.all_sub_modles)
+
+		for state_index in 0..<len(paths) {
+			append(&g.all_sub_modles,state_ranges[mount_index][state_index])
+		}
+
+		mount:=cast(Mount_Type)mount_index
+
+		block_model.Sub_Models[mount]=Sub_Model{
+			is_used=true,
+			sub_model = {pos = sub_model_pos, size = len(paths)},
+			type=model_type,
+		}
 	}
 
 	block_model.model_count=cast(u8)state_count
@@ -575,7 +686,7 @@ gltf_import_raw_state :: proc(
 	pivot:[3]f32,
 	add_bounds_hitbox:bool,
 	custom_hit_boxes:[]Hit_Box,
-)->(models:[]Model_Data,ok:bool) {
+)->(models:Model_Data_Range,ok:bool) {
 	if len(source_bytes) == 0 {return}
 
 	options:cgltf.options
@@ -612,6 +723,80 @@ gltf_import_raw_state :: proc(
 // Raw loader with the same [state][Mount_Type] layout as the file loader.
 // `reference_paths` is optional; supply the corresponding .gltf path for
 // entries that reference external .bin buffers.
+// create_block_model_from_gltf_raw_forms :: proc(
+// 	bytes:[][Mount_Type][]u8,
+// 	model_type:DF_Block_Model_Types,
+// 	registry_id:reg.Reg_ID,
+// 	reference_paths:[][Mount_Type]string=nil,
+// 	unit_scale:f32=1.0,
+// 	pivot:[3]f32={0.5,0.5,0.5},
+// 	add_bounds_hitbox:bool=true,
+// 	custom_hit_boxes:[]Hit_Box=nil,
+// )->(hd:Block_Model_HD,ok:bool) {
+// 
+// 	if len(bytes) == 0 || len(bytes) > 255 || unit_scale == 0 {return}
+// 
+// 	variant_count,variant_ok:=model_orientation_count(model_type)
+// 	if !variant_ok || model_type == .Stair_State {return}
+// 
+// 	block_model:Block_Model
+// 	state_count:=0
+// 
+// 	for mount_index in 0..<4 {
+// 		mount:=cast(Mount_Type)mount_index
+// 		state_models:[][]Model_Data
+// 		is_used:=false
+// 
+// 		for state_index in 0..<len(bytes) {
+// 			source_bytes:=bytes[state_index][mount]
+// 			if len(source_bytes) == 0 {continue}
+// 
+// 			reference_path: string
+// 			if state_index < len(reference_paths) {
+// 				reference_path=reference_paths[state_index][mount]
+// 			}
+// 
+// 			models,models_ok:=gltf_import_raw_state(source_bytes,reference_path,model_type,unit_scale,pivot,add_bounds_hitbox,custom_hit_boxes)
+// 			if !models_ok {return}
+// 			if len(models) != variant_count {return}
+// 
+// 			if !is_used {state_models=make([][]Model_Data,len(bytes))}
+// 			state_models[state_index]=models
+// 			is_used=true
+// 			state_count=max(state_count,state_index+1)
+// 		}
+// 
+// 		if is_used {
+// 			block_model.Sub_Models[mount]=Sub_Model{
+// 				is_used=true,
+// 				sub_model=state_models,
+// 				type=model_type,
+// 			}
+// 		}
+// 	}
+// 
+// 	any_form:=false
+// 	for mount_index in 0..<4 {
+// 		if block_model.Sub_Models[cast(Mount_Type)mount_index].is_used {
+// 			any_form=true
+// 			break
+// 		}
+// 	}
+// 
+// 	if !any_form {
+// 		log.log(.Error,"GLTF importer: no raw model data was supplied")
+// 		return
+// 	}
+// 
+// 	block_model.model_count=cast(u8)state_count
+// 
+// 	tg.update_indexed_gpu_data(&g.geometry_facees)
+// 
+// 	hd=reg.add(&g.block_model_reg,block_model,registry_id)
+// 	ok=true
+// 	return
+// }
+
 create_block_model_from_gltf_raw_forms :: proc(
 	bytes:[][Mount_Type][]u8,
 	model_type:DF_Block_Model_Types,
@@ -623,58 +808,68 @@ create_block_model_from_gltf_raw_forms :: proc(
 	custom_hit_boxes:[]Hit_Box=nil,
 )->(hd:Block_Model_HD,ok:bool) {
 
-	if len(bytes) == 0 || len(bytes) > 255 || unit_scale == 0 {return}
+	if len(bytes)==0 || len(bytes)>255 || unit_scale==0 {return}
 
 	variant_count,variant_ok:=model_orientation_count(model_type)
-	if !variant_ok || model_type == .Stair_State {return}
+	if !variant_ok || model_type==.Stair_State {return}
 
-	block_model:Block_Model
+	state_ranges:[4][255]Model_Data_Range
+	mount_used:[4]bool
 	state_count:=0
 
 	for mount_index in 0..<4 {
 		mount:=cast(Mount_Type)mount_index
-		state_models:[][]Model_Data
-		is_used:=false
 
 		for state_index in 0..<len(bytes) {
 			source_bytes:=bytes[state_index][mount]
-			if len(source_bytes) == 0 {continue}
+			if len(source_bytes)==0 {continue}
 
-			reference_path: string
-			if state_index < len(reference_paths) {
+			reference_path:string
+			if state_index<len(reference_paths) {
 				reference_path=reference_paths[state_index][mount]
 			}
 
-			models,models_ok:=gltf_import_raw_state(source_bytes,reference_path,model_type,unit_scale,pivot,add_bounds_hitbox,custom_hit_boxes)
+			model_range,models_ok:=gltf_import_raw_state(
+				source_bytes,
+				reference_path,
+				model_type,
+				unit_scale,
+				pivot,
+				add_bounds_hitbox,
+				custom_hit_boxes,
+			)
 			if !models_ok {return}
-			if len(models) != variant_count {return}
+			if model_range.size!=variant_count {return}
 
-			if !is_used {state_models=make([][]Model_Data,len(bytes))}
-			state_models[state_index]=models
-			is_used=true
+			state_ranges[mount_index][state_index]=model_range
+			mount_used[mount_index]=true
 			state_count=max(state_count,state_index+1)
 		}
-
-		if is_used {
-			block_model.Sub_Models[mount]=Sub_Model{
-				is_used=true,
-				sub_model=state_models,
-				type=model_type,
-			}
-		}
 	}
 
-	any_form:=false
-	for mount_index in 0..<4 {
-		if block_model.Sub_Models[cast(Mount_Type)mount_index].is_used {
-			any_form=true
-			break
-		}
-	}
-
-	if !any_form {
+	if state_count==0 {
 		log.log(.Error,"GLTF importer: no raw model data was supplied")
 		return
+	}
+
+	block_model:Block_Model
+
+	for mount_index in 0..<4 {
+		if !mount_used[mount_index] {continue}
+
+		sub_model_pos:=len(g.all_sub_modles)
+
+		for state_index in 0..<len(bytes) {
+			append(&g.all_sub_modles,state_ranges[mount_index][state_index])
+		}
+
+		mount:=cast(Mount_Type)mount_index
+
+		block_model.Sub_Models[mount]=Sub_Model{
+			is_used=true,
+			sub_model = {pos = sub_model_pos,size = len(bytes)},
+			type=model_type,
+		}
 	}
 
 	block_model.model_count=cast(u8)state_count

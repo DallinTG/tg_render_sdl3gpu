@@ -72,6 +72,11 @@ Registry::struct($T: typeid, $Handle_Type: typeid)
 	data:hm.Dynamic_Handle_Map(T,Handle_Type),
 }
 
+init::proc(r: ^$D/Registry($T, $Handle_Type),aloc:=context.allocator){
+	r.list.allocator = aloc
+	hm.dynamic_init(r.data,aloc)
+}
+
 destroy::proc(r: ^$D/Registry($T, $Handle_Type),){
 	delete(r.list)
 	hm.dynamic_destroy(&r.data)
