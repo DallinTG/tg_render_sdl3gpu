@@ -382,7 +382,8 @@ do_rendering::proc(){
 		// _______________________________________________________
 
 
-		
+		atom.atomic_rw_mutex_shared_lock(&g.w_map.draw_snapshot_rw_mutex)
+		defer atom.atomic_rw_mutex_shared_unlock(&g.w_map.draw_snapshot_rw_mutex)
 
 		raw_cmd_buff:=tg.get_mesh(g.w_map.draw_cmd_buf_hd)
 		cmd_buff:=tg.get_mesh(g.w_map.draw_cmd_buf_comped_hd)
@@ -404,7 +405,7 @@ do_rendering::proc(){
 		tg.start_render(&g.vox_pass ,&g.cam, g.window,   load_op = .CLEAR,  d_load_op = .CLEAR,  store_op = .RESOLVE_AND_STORE,clear_depth =0)
 		tg.procedural_skybox_draw(&g.vox_pass,&g.cam,&g.skybox,)
 		render_map(&g.w_map,cmd_buff.gpu.index_count+500)
-		log.log(.Debug,cmd_buff.gpu.index_count)
+		// log.log(.Debug,cmd_buff.gpu.index_count)
 		tg.submit_render(&g.vox_pass)
 
 		tg.start_render(&g.dynamic_vox_pass ,&g.cam, g.window,   load_op = .LOAD,  d_load_op = .LOAD,  store_op = .RESOLVE)

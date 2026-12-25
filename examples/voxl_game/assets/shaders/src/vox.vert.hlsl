@@ -279,7 +279,28 @@ Output main(
 
 
 	// Combine in clip space.
+	// float4 clip_pos = clip_hi + clip_lo + clip_local;
+
+
+	// Combine in clip space.
 	float4 clip_pos = clip_hi + clip_lo + clip_local;
+	
+	// ------------------------------------------------------------
+	// LOD depth priority
+	// ------------------------------------------------------------
+	
+	// LOD 0 (size 1) receives no bias.
+	// Each coarser LOD gets pushed slightly farther away.
+	// ------------------------------------------------------------
+	// LOD depth priority (reversed-Z)
+	// ------------------------------------------------------------
+	
+	float lod_level = log2(max(lod_size, 1.0));
+	// Push each coarser LOD slightly farther away.
+	// This is a relative depth adjustment, so it scales with distance.
+	float lod_depth_scale = 1.0 - lod_level * 2.0e-4;
+	clip_pos.z *= lod_depth_scale;
+
 
 	// ------------------------------------------------------------
 	// Vertex output

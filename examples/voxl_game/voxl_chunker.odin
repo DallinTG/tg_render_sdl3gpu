@@ -49,64 +49,104 @@ DF_VOX_RENDER_SETTINGS:Vox_Render_Settings:{
 
 
 Chunker_Settings :: struct {
-    lod_level_count: int,                  // Includes LOD0 (size 1).
-    lod_band_width: int,                   // Nominal full ring thickness in the next LOD's chunks.
-    lod0_radius_xz: int,                   // LOD0 half-extent in base chunks.
-    lod0_radius_y: int,                    // LOD0 vertical half-extent in base chunks.
+    lod_level_count: int,
+
+    lod_band_width_xz: int, // Horizontal band thickness.
+    lod_band_height_y: int, // Vertical band thickness.
+
+    lod0_radius_xz: int,
+    lod0_radius_y: int,
+
     max_chunk_loads_per_update: int,
     max_chunk_unloads_per_update: int,
 }
 
 DF_CHUNKER_SETTINGS: Chunker_Settings: {
-    lod_level_count = 16,
-    lod_band_width = 8,
+    lod_level_count = 13,
+    lod_band_width_xz = 8,
+    lod_band_height_y = 4,
     lod0_radius_xz = 8,
     lod0_radius_y = 4,
-    max_chunk_loads_per_update = 100,
+    max_chunk_loads_per_update = 150,
     max_chunk_unloads_per_update = 512,
 }
 
-Vox_Render_Debug_Info::struct{
+// Vox_Render_Debug_Info::struct{
+// 
+// 	chunks_map_len:			int,
+// 	chunks_len:				int,
+// 	chunks_voxel_data_len:	int,
+// 	chunks_mesh_data_len:	int,
+// 	space_lef_on_gpu_buff:	int, 
+// 
+// 	// draw_cmd_buf_hd:tg.Mesh_Handle,
+// 	// map_mesh_hd:tg.Mesh_Handle,
+// 	// chunk_shader_data:tg.Indexed_GPU_Data,
+// 
+// 
+// 	// Map Qs_____________________________________
+// 	gen_chunk_q_len:		int,
+// 	destroy_chunk_q_len:	int,
+// 	gen_vox_data_q_len:		int,
+// 	destroy_vox_data_q_len:	int,
+// 	gen_mesh_data_q_len:	int,
+// 	destroy_mesh_data_q_len:int,
+// 	upload_mesh_data_q_len:	int,
+// 	light_qs_hm_len:		int,
+// 
+// 	pool_num_waiting:	int,
+// 	pool_num_in_processing:	int,
+// 	pool_num_outstanding:	int,
+// 	pool_num_done:	int,
+// 
+// }
 
-	chunks_map_len:			int,
-	chunks_len:				int,
-	chunks_voxel_data_len:	int,
-	chunks_mesh_data_len:	int,
-	space_lef_on_gpu_buff:	int, 
 
-	// draw_cmd_buf_hd:tg.Mesh_Handle,
-	// map_mesh_hd:tg.Mesh_Handle,
-	// chunk_shader_data:tg.Indexed_GPU_Data,
+Vox_Render_Debug_Info :: struct {
+    chunks_map_len: int,
+    chunks_len: int,
+    chunks_voxel_data_len: int,
+    chunks_mesh_data_len: int,
+    gpu_mesh_data_len: int,
 
+    space_lef_on_gpu_buff: int,
 
-	// Map Qs_____________________________________
-	gen_chunk_q_len:		int,
-	destroy_chunk_q_len:	int,
-	gen_vox_data_q_len:		int,
-	destroy_vox_data_q_len:	int,
-	gen_mesh_data_q_len:	int,
-	destroy_mesh_data_q_len:int,
-	upload_mesh_data_q_len:	int,
-	light_qs_hm_len:		int,
+    // Queues
+    gen_chunk_q_len: int,
+    destroy_chunk_q_len: int,
 
-	pool_num_waiting:	int,
-	pool_num_in_processing:	int,
-	pool_num_outstanding:	int,
-	pool_num_done:	int,
+    gen_vox_data_q_len: int,
+    destroy_vox_data_q_len: int,
 
+    check_needs_meshing_q_len: int,
+    gen_mesh_data_q_len: int,
+    destroy_mesh_data_q_len: int,
+
+    upload_mesh_data_q_len: int,
+
+    set_block_q_len: int,
+
+    // Lighting
+    light_qs_hm_len: int,
+
+    // Thread pool
+    pool_num_waiting: int,
+    pool_num_in_processing: int,
+    pool_num_outstanding: int,
+    pool_num_done: int,
 }
 
 
 CHUNK_SIZE::32
-MAX_NUM_CHUNKS::35000 * 7
+MAX_NUM_CHUNKS::35000 
 MAX_FACE_COUNT::MAX_NUM_CHUNKS * CHUNK_MAX_FACE_NUM
 CHUNK_MAX_FACE_NUM::  CHUNK_SIZE * CHUNK_SIZE / 2
 MAX_NUM_DRAW_CMD_BUF::MAX_NUM_CHUNKS / 8
-
+CHUNK_RAW_MESH_SIZE::CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE/8
 // Nine levels cover chunk sizes 1, 2, 4, ..., 256.
 MAX_CHUNK_STREAM_LOD_LEVELS :: 16
 MAX_CHUNK_STREAM_LOD_SIZE :: 1 << (MAX_CHUNK_STREAM_LOD_LEVELS-1)
-MAX_CHUNKS_TO_ADD_PER_FRAME :: 100
+MAX_CHUNKS_TO_ADD_PER_FRAME :: 500
 MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE :: 512
 
 
@@ -128,6 +168,8 @@ Chunker_Cursor :: struct {
 }
 
 Map::struct{
+	draw_snapshot_rw_mutex: atom.Atomic_RW_Mutex,// this is the mutex for curently rendering
+
 	groop_allocator:groop.Groop_Allocator,
 	raw_allocator:tlsf.Allocator,
 	allocator:runtime.Allocator,
@@ -220,7 +262,7 @@ Chunk_Mesh_Data::struct{
 	face_count:int
 }
 // INFO we are /8 on the buffer size becus you will never have all faces filled
-Chunk_Mesh_Data_Raw::[CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE/8]tg.Vert_Face
+Chunk_Mesh_Data_Raw::[CHUNK_RAW_MESH_SIZE]tg.Vert_Face
 
 GPU_Mesh_Data_HM::hm.Dynamic_Handle_Map(GPU_Mesh_Data,GPU_Mesh_Data_HD)
 GPU_Mesh_Data_HD::distinct hm.Handle64
@@ -230,6 +272,9 @@ GPU_Mesh_Data::struct{
 	chunk_shader_data:	[Model_Sides]Chunk_Shader_Data,
 	draw_cmd:			[Model_Sides]sdl.GPUIndirectDrawCommand,
 	range_in_map_mesh:	[Model_Sides]tg.Free_List_Range,
+
+    // Old ranges waiting for the replacement draw snapshot to be published.
+    pending_free_range:[Model_Sides]tg.Free_List_Range,
 	face_count:int
 }
 
@@ -392,28 +437,28 @@ fin_pool_tasks::proc(w_map:^Map)->(did_work:bool, mesh_changed:bool){
 				start_light_chunk_task(w_map,Light_Chunk_Task{w_map=w_map,chunk_hd=t.chunk_hd,vox_data_hd=t.vox_data_hd,light_q_hd=t.light_q_hd})
 			}
 		case Mesh_Chunk_Task:
-			chunk,chunk_ok:=hm.get(&w_map.chunks,t.chunk_hd)
-			assert(chunk_ok)
-			mesh,mesh_ok:=hm.get(&w_map.chunks_mesh_data,task.mesh_hd)
-			assert(mesh_ok)
-			face_count := mesh.face_count
-
-			atom.atomic_rw_mutex_lock(&chunk.data_rw_mutex)
-			chunk.mesh_q_state[t.side] = .usable
-			chunk_retiring := chunk.retiring
-			gpu_mesh_data_hd := chunk.gpu_mesh_data_hd
-			if !chunk_retiring && face_count == 0 { chunk.mesh_gpu_ready_mask += {t.side} }
+		    chunk, chunk_ok := hm.get(&w_map.chunks,t.chunk_hd)
+		    assert(chunk_ok)
+		    mesh, mesh_ok := hm.get(&w_map.chunks_mesh_data,task.mesh_hd)
+		    assert(mesh_ok)
+		    face_count := mesh.face_count
+		    atom.atomic_rw_mutex_lock(&chunk.data_rw_mutex)
+		    chunk_retiring := chunk.retiring
+		    // Keep mesh_q_state as .in_q while the completed mesh is waiting
+		    // in the GPU upload queue.
+		    //
+		    // Only release it here if the result is being discarded.
+			if chunk_retiring || face_count < 0 {
+				chunk.mesh_q_state[t.side] = .usable
+			}
 			atom.atomic_rw_mutex_unlock(&chunk.data_rw_mutex)
 			if chunk_retiring || face_count < 0 {
 				add_to_destroy_mesh_data_q(w_map,task.mesh_hd)
-			}else if face_count == 0 {
-				add_to_destroy_mesh_data_q(w_map,task.mesh_hd)
-				unload_mesh_data_by_side(t.w_map,gpu_mesh_data_hd,t.side)
-				mesh_changed = true
 			}else{
-				add_to_upload_mesh_data_q(w_map,t.chunk_hd,task.mesh_hd,t.side)
-			}
-			
+				add_to_upload_mesh_data_q(w_map,t.chunk_hd,task.mesh_hd,t.side)// Empty meshes must go through this same path.
+			}			
+
+
 		case Light_Chunk_Task:
 
 			chunk,chunk_ok:=hm.get(&w_map.chunks,t.chunk_hd)
@@ -562,7 +607,7 @@ init_map::proc(w_map:^Map){
 	w_map.allocator=groop.groop_allocator(&w_map.groop_allocator)
 
 
-	thread.pool_init(&w_map.t_pool,w_map.allocator,10)
+	thread.pool_init(&w_map.t_pool,w_map.allocator,30)
 	defer thread.pool_start(&w_map.t_pool)
 
 	w_map.chunks_map.allocator = w_map.allocator
@@ -627,7 +672,7 @@ init_map::proc(w_map:^Map){
 	w_map.drawing_map_mesh_hd = tg.create_mesh(tg.Vertex_Data_Step, type = .dynamic_buff, debug_name = "dynamic w_map Chunk buffer mesh",allocator = w_map.allocator)
 	w_map.chunck_transfer_buffer = sdl.CreateGPUTransferBuffer(s.gpu_device,{
 		usage = .UPLOAD,
-		size = cast(u32)(CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE * size_of(tg.Vert_Face)),
+		size = cast(u32)(CHUNK_RAW_MESH_SIZE * size_of(tg.Vert_Face)),
 	})
 }
 
@@ -672,16 +717,184 @@ abs_int :: proc(v: int) -> int {
 max3_int :: proc(a, b, c: int) -> int {
     return max(a, max(b, c))
 }
+chunk_stream_max_shell :: proc(
+    player_chunk: [3]int,
+    size: int,
+    region: Chunker_Bounds,
+) -> int {
+    center_x := floor_div(player_chunk.x, size)
+    center_y := floor_div(player_chunk.y, size)
+    center_z := floor_div(player_chunk.z, size)
 
-prepare_chunk_stream_cursor :: proc(w_map: ^Map, player_chunk: [3]int) {
-    if !w_map.stream_chunk_pos_valid ||
-       w_map.stream_chunk_pos.x != player_chunk.x ||
-       w_map.stream_chunk_pos.y != player_chunk.y ||
-       w_map.stream_chunk_pos.z != player_chunk.z {
+    min_x := region.min.x / size
+    min_y := region.min.y / size
+    min_z := region.min.z / size
+    max_x := region.max.x / size
+    max_y := region.max.y / size
+    max_z := region.max.z / size
+
+    return max3_int(
+        max(abs_int(center_x-min_x), abs_int(max_x-1-center_x)),
+        max(abs_int(center_y-min_y), abs_int(max_y-1-center_y)),
+        max(abs_int(center_z-min_z), abs_int(max_z-1-center_z)),
+    )
+}
+
+chunk_stream_shell_cell_count :: proc(shell: int) -> int {
+    if shell == 0 { return 1 }
+
+    width := shell*2+1
+    inner_width := width-2
+
+    return 2*width*width + 2*width*inner_width + 2*inner_width*inner_width
+}
+
+prepare_chunk_stream_cursor :: proc(
+    w_map: ^Map,
+    player_chunk: [3]int,
+    bounds: [MAX_CHUNK_STREAM_LOD_LEVELS]Chunker_Bounds,
+    settings: Chunker_Settings,
+) {
+    cursor := &w_map.chunker_cursor
+
+    if !w_map.stream_chunk_pos_valid {
         w_map.stream_chunk_pos = player_chunk
         w_map.stream_chunk_pos_valid = true
         w_map.chunker_cursor = {}
+        return
     }
+
+    old_pos := w_map.stream_chunk_pos
+
+    if old_pos.x == player_chunk.x && old_pos.y == player_chunk.y && old_pos.z == player_chunk.z {
+        return
+    }
+
+    old_bounds, old_valid := make_chunk_stream_bounds(old_pos, settings)
+
+    if !old_valid {
+        w_map.chunker_cursor = {}
+        w_map.stream_chunk_pos = player_chunk
+        return
+    }
+
+    delta_x := abs_int(player_chunk.x-old_pos.x)
+    delta_y := abs_int(player_chunk.y-old_pos.y)
+    delta_z := abs_int(player_chunk.z-old_pos.z)
+
+    small_move := delta_x <= 1 && delta_y <= 1 && delta_z <= 1
+
+    for level := 0; level < settings.lod_level_count; level += 1 {
+        size := 1 << cast(u32)level
+
+        old_region := old_bounds[level]
+        new_region := bounds[level]
+
+        old_max_shell := chunk_stream_max_shell(old_pos, size, old_region,)
+
+        scan_complete := cursor.shell[level] > old_max_shell
+
+        if !scan_complete && cursor.shell[level] == old_max_shell {
+            scan_complete = cursor.cell_index[level] >= chunk_stream_shell_cell_count(old_max_shell)
+        }
+
+        // If the previous scan wasn't finished, restart it to guarantee
+        // that no ungenerated positions are skipped.
+        if !scan_complete || !small_move {
+            cursor.shell[level] = 0
+            cursor.cell_index[level] = 0
+            continue
+        }
+
+        // The old and new regions must overlap for boundary-only scanning
+        // to be valid.
+        overlaps :=
+            new_region.min.x < old_region.max.x &&
+            new_region.max.x > old_region.min.x &&
+            new_region.min.y < old_region.max.y &&
+            new_region.max.y > old_region.min.y &&
+            new_region.min.z < old_region.max.z &&
+            new_region.max.z > old_region.min.z
+
+        if !overlaps {
+            cursor.shell[level] = 0
+            cursor.cell_index[level] = 0
+            continue
+        }
+
+        center_x := floor_div(player_chunk.x, size)
+        center_y := floor_div(player_chunk.y, size)
+        center_z := floor_div(player_chunk.z, size)
+
+        min_new_shell := 0
+        has_expansion := false
+
+        old_min_x := old_region.min.x / size
+        old_min_y := old_region.min.y / size
+        old_min_z := old_region.min.z / size
+
+        old_max_x := old_region.max.x / size
+        old_max_y := old_region.max.y / size
+        old_max_z := old_region.max.z / size
+
+        // Find the nearest shell containing newly added positions.
+        if new_region.min.x < old_region.min.x {
+            distance := abs_int(center_x-(old_min_x-1))
+            min_new_shell = distance
+            has_expansion = true
+        }
+
+        if new_region.max.x > old_region.max.x {
+            distance := abs_int(center_x-old_max_x)
+            if !has_expansion || distance < min_new_shell {
+                min_new_shell = distance
+            }
+            has_expansion = true
+        }
+
+        if new_region.min.y < old_region.min.y {
+            distance := abs_int(center_y-(old_min_y-1))
+            if !has_expansion || distance < min_new_shell {
+                min_new_shell = distance
+            }
+            has_expansion = true
+        }
+
+        if new_region.max.y > old_region.max.y {
+            distance := abs_int(center_y-old_max_y)
+            if !has_expansion || distance < min_new_shell {
+                min_new_shell = distance
+            }
+            has_expansion = true
+        }
+
+        if new_region.min.z < old_region.min.z {
+            distance := abs_int(center_z-(old_min_z-1))
+            if !has_expansion || distance < min_new_shell {
+                min_new_shell = distance
+            }
+            has_expansion = true
+        }
+
+        if new_region.max.z > old_region.max.z {
+            distance := abs_int(center_z-old_max_z)
+            if !has_expansion || distance < min_new_shell {
+                min_new_shell = distance
+            }
+            has_expansion = true
+        }
+
+        if has_expansion {
+            cursor.shell[level] = min_new_shell
+        } else {
+            // The bounds only shrank or stayed the same.
+            cursor.shell[level] = chunk_stream_max_shell(player_chunk, size, new_region)+1
+        }
+
+        cursor.cell_index[level] = 0
+    }
+
+    w_map.stream_chunk_pos = player_chunk
 }
 
 // Returns one coordinate on the Chebyshev shell without visiting the shell's interior.
@@ -723,7 +936,7 @@ make_chunk_stream_bounds :: proc(
     settings: Chunker_Settings,
 ) -> (bounds: [MAX_CHUNK_STREAM_LOD_LEVELS]Chunker_Bounds, ok: bool) {
     if settings.lod_level_count < 1 || settings.lod_level_count > MAX_CHUNK_STREAM_LOD_LEVELS { return }
-    if settings.lod_band_width < 1 || settings.lod0_radius_xz < 1 || settings.lod0_radius_y < 1 { return }
+    if settings.lod_band_width_xz < 1 ||settings.lod_band_height_y < 1 ||settings.lod0_radius_xz < 1 ||settings.lod0_radius_y < 1 {return}
     if settings.max_chunk_loads_per_update < 1 || settings.max_chunk_unloads_per_update < 1 { return }
 
     radius_xz := settings.lod0_radius_xz
@@ -749,13 +962,10 @@ make_chunk_stream_bounds :: proc(
             ceil_div(player_chunk.z+radius_xz, alignment)*alignment,
         }
 
-        if level + 1 < settings.lod_level_count {
-            // This expands both sides by band_width*size. Since the next
-            // LOD is twice this size, both sides together form band_width
-            // chunks of thickness in that next LOD.
-            radius_xz += settings.lod_band_width * size
-            radius_y += settings.lod_band_width * size
-        }
+		if level + 1 < settings.lod_level_count {
+		    radius_xz += settings.lod_band_width_xz * size
+		    radius_y += settings.lod_band_height_y * size
+		}
     }
 
     return bounds, true
@@ -1076,100 +1286,18 @@ chunk_stream_replacement_state :: proc(
     return needed, true
 }
 
-// removing_chunks_not_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: bool) {
-//     player_chunk := pos_to_chunck_pos(pos)
-//     settings := g.settings.chunker_settings
-//     prepare_chunk_stream_cursor(w_map, player_chunk)
-// 
-//     bounds, valid := make_chunk_stream_bounds(player_chunk, settings)
-//     if !valid { return }
-// 
-//     // Keep the nearest replacement-ready chunks first. This budget is
-//     // independent of the load budget; unloads are allowed to process far more
-//     // than the old 100-chunk load cap.
-//     unload_budget := min(settings.max_chunk_unloads_per_update, MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE)
-//     candidates: [MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE]Chunker_Unload_Candidate
-//     candidate_count := 0
-// 
-//     itor := hm.iterator_make(&w_map.chunks)
-//     for chunk, chunk_hd in hm.iterate(&itor) {
-//         if chunk.retiring || chunk_key_is_wanted(chunk.pos, bounds, settings.lod_level_count) {
-//             continue
-//         }
-// 
-//         // If no LOD level wants any part of this chunk, retire it immediately.
-//         // This is only a handful of bounds checks; it does not search for
-//         // replacement chunks or wait for lighting/meshing to finish.
-//         if !chunk_stream_region_has_wanted_lod(chunk.pos, bounds, settings.lod_level_count) {
-//             if begin_chunk_retirement(w_map, chunk_hd) { did_work = true }
-//             continue
-//         }
-// 
-//         dx := 0
-//         dy := 0
-//         dz := 0
-//         if player_chunk.x < chunk.pos.x { dx = chunk.pos.x-player_chunk.x }
-//         else if player_chunk.x >= chunk.pos.x+chunk.pos.w { dx = player_chunk.x-(chunk.pos.x+chunk.pos.w-1) }
-//         if player_chunk.y < chunk.pos.y { dy = chunk.pos.y-player_chunk.y }
-//         else if player_chunk.y >= chunk.pos.y+chunk.pos.w { dy = player_chunk.y-(chunk.pos.y+chunk.pos.w-1) }
-//         if player_chunk.z < chunk.pos.z { dz = chunk.pos.z-player_chunk.z }
-//         else if player_chunk.z >= chunk.pos.z+chunk.pos.w { dz = player_chunk.z-(chunk.pos.z+chunk.pos.w-1) }
-//         distance := dx*dx + dy*dy + dz*dz
-// 
-//         if candidate_count == unload_budget && distance >= candidates[candidate_count-1].distance {
-//             continue
-//         }
-// 
-//         // Only do the expensive replacement mesh/readiness walk for chunks
-//         // close enough to enter the nearest-first unload set.
-//         replacement_needed, replacements_renderable := chunk_stream_replacement_state(
-//             w_map, chunk.pos, bounds, settings.lod_level_count,
-//         )
-//         if !replacement_needed {
-//             if begin_chunk_retirement(w_map, chunk_hd) { did_work = true }
-//             continue
-//         }
-//         if !replacements_renderable { continue }
-// 
-//         insert_at := candidate_count
-//         for i := 0; i < candidate_count; i += 1 {
-//             if distance < candidates[i].distance {
-//                 insert_at = i
-//                 break
-//             }
-//         }
-// 
-//         if candidate_count < unload_budget { candidate_count += 1 }
-//         for i := candidate_count-1; i > insert_at; i -= 1 {
-//             candidates[i] = candidates[i-1]
-//         }
-//         candidates[insert_at] = Chunker_Unload_Candidate{chunk_hd=chunk_hd, distance=distance}
-//     }
-// 
-//     // Retire replacement-ready chunks from nearest to farthest.
-//     for i := 0; i < candidate_count; i += 1 {
-//         if begin_chunk_retirement(w_map, candidates[i].chunk_hd) {
-//             did_work = true
-//         }
-//     }
-//     return
-// }
-
 removing_chunks_not_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: bool) {
     player_chunk := pos_to_chunck_pos(pos)
     settings := g.settings.chunker_settings
-    prepare_chunk_stream_cursor(w_map, player_chunk)
+    bounds, valid := make_chunk_stream_bounds(player_chunk, settings)
+    prepare_chunk_stream_cursor(w_map, player_chunk, bounds, settings)
 
     lod_count := settings.lod_level_count
     assert(lod_count > 0 && lod_count <= MAX_CHUNK_STREAM_LOD_LEVELS)
 
-    bounds, valid := make_chunk_stream_bounds(player_chunk, settings)
     if !valid { return }
 
-    unload_budget := min(
-        settings.max_chunk_unloads_per_update,
-        MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE,
-    )
+    unload_budget := min(settings.max_chunk_unloads_per_update,MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE,)
 
     candidates: [MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE]Chunker_Unload_Candidate
 
@@ -1184,9 +1312,7 @@ removing_chunks_not_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: b
     candidate_offset := 0
     for level := 0; level < lod_count; level += 1 {
         level_budget := base_budget
-        if level < extra_budget {
-            level_budget += 1
-        }
+        if level < extra_budget {level_budget += 1}
 
         candidate_bases[level] = candidate_offset
         candidate_budgets[level] = level_budget
@@ -1195,14 +1321,10 @@ removing_chunks_not_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: b
 
     itor := hm.iterator_make(&w_map.chunks)
     for chunk, chunk_hd in hm.iterate(&itor) {
-        if chunk.retiring || chunk_key_is_wanted(chunk.pos, bounds, lod_count) {
-            continue
-        }
+        if chunk.retiring || chunk_key_is_wanted(chunk.pos, bounds, lod_count) {continue}
 
         if !chunk_stream_region_has_wanted_lod(chunk.pos, bounds, lod_count) {
-            if begin_chunk_retirement(w_map, chunk_hd) {
-                did_work = true
-            }
+            if begin_chunk_retirement(w_map, chunk_hd) {did_work = true}
             continue
         }
 
@@ -1254,12 +1376,7 @@ removing_chunks_not_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: b
             continue
         }
 
-        replacement_needed, replacements_renderable := chunk_stream_replacement_state(
-            w_map,
-            chunk.pos,
-            bounds,
-            lod_count,
-        )
+        replacement_needed, replacements_renderable := chunk_stream_replacement_state(w_map,chunk.pos,bounds,lod_count,)
 
         if !replacement_needed {
             if begin_chunk_retirement(w_map, chunk_hd) {
@@ -1330,134 +1447,26 @@ removing_chunks_not_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: b
     return
 }
 
-// 
-// adding_chunks_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: bool) {
-//     player_chunk := pos_to_chunck_pos(pos)
-//     settings :=g.settings.chunker_settings
-//     prepare_chunk_stream_cursor(w_map, player_chunk)
-//     cursor := &w_map.chunker_cursor
-// 
-//     // The LOD scan is complete until the player enters a different chunk.
-//     if cursor.level >= settings.lod_level_count { return }
-// 
-//     if thread.pool_num_waiting(&w_map.t_pool) > 0 { return }
-//     if chan.len(w_map.gen_chunk_chan) > 0 { return }
-//     if hm.len(w_map.chunks_mesh_data) > 0 { return }
-// 
-//     itor := hm.iterator_make(&w_map.chunks)
-//     for chunk, _ in hm.iterate(&itor) {
-//         for state in chunk.mesh_q_state {
-//             if state == .in_q { return }
-//         }
-//     }
-// 
-//     bounds, valid := make_chunk_stream_bounds(player_chunk, settings)
-//     if !valid { return }
-// 
-//     queued := 0
-//     load_budget := min(settings.max_chunk_loads_per_update, MAX_CHUNKS_TO_ADD_PER_FRAME)
-// 
-//     // Use the current player chunk as the scan center. The cursor is reset
-//     // whenever that chunk changes, so no center needs to be stored in it.
-//     for level := cursor.level; level < settings.lod_level_count; level += 1 {
-//         size := 1 << cast(u32)level
-//         region := bounds[level]
-// 
-//         min_x := region.min.x / size
-//         min_y := region.min.y / size
-//         min_z := region.min.z / size
-//         max_x := region.max.x / size
-//         max_y := region.max.y / size
-//         max_z := region.max.z / size
-// 
-//         center_x := floor_div(player_chunk.x, size)
-//         center_y := floor_div(player_chunk.y, size)
-//         center_z := floor_div(player_chunk.z, size)
-// 
-//         max_shell := max3_int(
-//             max(abs_int(center_x-min_x), abs_int(max_x-1-center_x)),
-//             max(abs_int(center_y-min_y), abs_int(max_y-1-center_y)),
-//             max(abs_int(center_z-min_z), abs_int(max_z-1-center_z)),
-//         )
-// 
-//         start_shell := 0
-//         if level == cursor.level { start_shell = cursor.shell }
-//         for shell := start_shell; shell <= max_shell; shell += 1 {
-//             shell_cell_count := 1
-//             if shell > 0 {
-//                 width := shell*2+1
-//                 inner_width := width-2
-//                 shell_cell_count = 2*width*width + 2*width*inner_width + 2*inner_width*inner_width
-//             }
-// 
-//             start_cell := 0
-//             if level == cursor.level && shell == cursor.shell { start_cell = cursor.cell_index }
-//             for cell_index := start_cell; cell_index < shell_cell_count; cell_index += 1 {
-//                 offset := chunk_stream_shell_cell(shell, cell_index)
-//                 cx := center_x+offset.x
-//                 cy := center_y+offset.y
-//                 cz := center_z+offset.z
-// 
-//                 if cx < min_x || cx >= max_x || cy < min_y || cy >= max_y || cz < min_z || cz >= max_z { continue }
-// 
-//                 key := [4]int{cx*size, cy*size, cz*size, size}
-//                 if !chunk_key_is_wanted(key, bounds, settings.lod_level_count) { continue }
-//                 if _, exists := get_chunk_by_pos_safe(w_map, key); exists { continue }
-// 
-//                 add_to_gen_chunk_q(w_map, key)
-//                 did_work = true
-//                 queued += 1
-//                 if queued >= load_budget {
-//                     cursor.level = level
-//                     cursor.shell = shell
-//                     cursor.cell_index = cell_index+1
-//                     return
-//                 }
-//             }
-//             cursor.shell = shell+1
-//             cursor.cell_index = 0
-//         }
-// 
-//         cursor.level = level+1
-//         cursor.shell = 0
-//         cursor.cell_index = 0
-//     }
-// 
-//     cursor.level = settings.lod_level_count
-//     cursor.shell = 0
-//     cursor.cell_index = 0
-//     return
-// }
-
+MAX_POOL_OUTSTANDING :: 30
 adding_chunks_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: bool) {
     player_chunk := pos_to_chunck_pos(pos)
     settings := g.settings.chunker_settings
-    prepare_chunk_stream_cursor(w_map, player_chunk)
+    bounds, valid := make_chunk_stream_bounds(player_chunk, settings)
+    prepare_chunk_stream_cursor(w_map, player_chunk, bounds, settings)
     cursor := &w_map.chunker_cursor
 
     lod_count := settings.lod_level_count
     assert(lod_count > 0 && lod_count <= MAX_CHUNK_STREAM_LOD_LEVELS)
 
-    if thread.pool_num_waiting(&w_map.t_pool) > 0 { return }
-    if chan.len(w_map.gen_chunk_chan) > 0 { return }
-    if hm.len(w_map.chunks_mesh_data) > 0 { return }
-
-    itor := hm.iterator_make(&w_map.chunks)
-    for chunk, _ in hm.iterate(&itor) {
-        for state in chunk.mesh_q_state {
-            if state == .in_q { return }
-        }
-    }
-
-    bounds, valid := make_chunk_stream_bounds(player_chunk, settings)
-    if !valid { return }
+	if thread.pool_num_outstanding(&w_map.t_pool) >= MAX_POOL_OUTSTANDING {return}
 
     load_budget := min(settings.max_chunk_loads_per_update, MAX_CHUNKS_TO_ADD_PER_FRAME)
     if load_budget <= 0 { return }
 
     cursor.level %= lod_count
     queued := 0
-
+    // atom.atomic_rw_mutex_shared_lock(&w_map.chunks_map_rw_mutex)
+    // defer atom.atomic_rw_mutex_shared_unlock(&w_map.chunks_map_rw_mutex)
     // Keep cycling through LOD levels until the load budget is exhausted.
     for queued < load_budget {
         round_progress := false
@@ -1485,6 +1494,22 @@ adding_chunks_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: bool) {
                 max(abs_int(center_z-min_z), abs_int(max_z-1-center_z)),
             )
 
+
+			fine_min_x, fine_min_y, fine_min_z: int
+			fine_max_x, fine_max_y, fine_max_z: int
+			
+			if level > 0 {
+			    fine_region := bounds[level-1]
+			
+			    fine_min_x = fine_region.min.x / size
+			    fine_min_y = fine_region.min.y / size
+			    fine_min_z = fine_region.min.z / size
+			
+			    fine_max_x = fine_region.max.x / size
+			    fine_max_y = fine_region.max.y / size
+			    fine_max_z = fine_region.max.z / size
+			}
+
             shell := cursor.shell[level]
 
             // Continue this LOD level from its previous position.
@@ -1507,21 +1532,16 @@ adding_chunks_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: bool) {
                     cy := center_y+offset.y
                     cz := center_z+offset.z
 
-                    if cx < min_x || cx >= max_x ||
-                       cy < min_y || cy >= max_y ||
-                       cz < min_z || cz >= max_z {
-                        continue
-                    }
+                    if cx < min_x || cx >= max_x || cy < min_y || cy >= max_y || cz < min_z || cz >= max_z {continue}
 
                     key := [4]int{cx*size, cy*size, cz*size, size}
 
-                    if !chunk_key_is_wanted(key, bounds, lod_count) {
-                        continue
-                    }
-
-                    if _, exists := get_chunk_by_pos_safe(w_map, key); exists {
-                        continue
-                    }
+					// The current region bounds were already checked above.
+					// Only exclude positions covered by the finer LOD.
+					if level > 0 && cx >= fine_min_x && cx < fine_max_x && cy >= fine_min_y && cy < fine_max_y && cz >= fine_min_z && cz < fine_max_z {continue}
+					
+					// We already hold the map's shared lock.
+					if _, exists := w_map.chunks_map[key]; exists {continue}
 
                     add_to_gen_chunk_q(w_map, key)
 
@@ -1533,9 +1553,7 @@ adding_chunks_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: bool) {
                 }
 
                 // This LOD level got its turn. Continue with the next one.
-                if found_candidate {
-                    break
-                }
+                if found_candidate {break}
 
                 // This shell is exhausted.
                 shell += 1
@@ -1547,13 +1565,15 @@ adding_chunks_around_pos :: proc(w_map: ^Map, pos: [3]f32) -> (did_work: bool) {
         // Rotate the starting LOD level each round/update.
         cursor.level = (cursor.level+1) % lod_count
 
-        if !round_progress {
-            break
-        }
+        if !round_progress {break}
     }
 
     return
 }
+
+
+
+
 
 pool_task_references_chunk :: proc(
     task: All_Tasks,
@@ -1601,6 +1621,7 @@ update_neighbors_after_chunk_retirement :: proc(w_map: ^Map, chunk_hd: Chunk_HD)
 }
 
 update_w_map_draw_cmds_buff::proc(w_map:^Map){
+	atom.atomic_rw_mutex_guard(&w_map.draw_snapshot_rw_mutex)
 	mesh:=tg.get_mesh(w_map.draw_cmd_buf_hd)
 	mesh_2:=tg.get_mesh(w_map.draw_cmd_buf_comped_hd)
 	chunck_shader_data:=tg.get_mesh(w_map.chunk_shader_data.mesh_hd)
@@ -1626,8 +1647,8 @@ update_w_map_draw_cmds_buff::proc(w_map:^Map){
 	// tg.update_mesh(w_map.draw_cmd_buf_hd,  cycle = false, command_buf = copy_cmd_buf)
 	// tg.update_mesh(w_map.chunk_shader_data.mesh_hd, cycle = false , command_buf = copy_cmd_buf)
 
-	tg.update_mesh_zero_unused(w_map.draw_cmd_buf_hd, cycle = false, command_buf = copy_cmd_buf)
-	tg.update_mesh_zero_unused(w_map.chunk_shader_data.mesh_hd, cycle = false, command_buf = copy_cmd_buf)
+	tg.update_mesh_zero_unused(w_map.draw_cmd_buf_hd, cycle = true, command_buf = copy_cmd_buf)
+	tg.update_mesh_zero_unused(w_map.chunk_shader_data.mesh_hd, cycle = true, command_buf = copy_cmd_buf)
 	ok := sdl.SubmitGPUCommandBuffer(copy_cmd_buf);	assert(ok, "SDL SubmitGPUCommandBuffer Failed")
 
 	mesh.gpu.index_count = cast(u32)w_map.chunk_shader_data.count
@@ -1706,16 +1727,12 @@ manage_all_w_map_q::proc(w_map:^Map)->(did_work:bool){
     upload_work := manage_upload_mesh_data_q(w_map)
     did_work = upload_work || did_work
     did_work = manage_destroy_mesh_data_q(w_map) || did_work
-
-    // A retired chunk is freed only after every task and queue message that
-    // can reference its voxel, lighting, or mesh data has drained.
-    destroy_work := manage_destroy_chunk_q(w_map)
-    did_work = destroy_work || did_work
-    did_work = manage_destroy_vox_data_q(w_map) || did_work
-    did_work = manage_destroy_mesh_data_q(w_map) || did_work
-    if upload_work || remove_work || mesh_changed {
-        update_w_map_draw_cmds_buff(w_map)
-    }
+	
+	did_work = manage_destroy_vox_data_q(w_map) || did_work
+	did_work = manage_destroy_mesh_data_q(w_map) || did_work
+    // if upload_work || remove_work || mesh_changed {
+    //     update_w_map_draw_cmds_buff(w_map)
+    // }
     get_w_map_debug_info(w_map)
 
     temp_did_work:=atom.atomic_load(&w_map.did_work)
@@ -1725,29 +1742,74 @@ manage_all_w_map_q::proc(w_map:^Map)->(did_work:bool){
     return
 }
 
-get_w_map_debug_info::proc(w_map:^Map){
-	g.debug_info.gen_chunk_q_len 		= cast(int)chan.len(w_map.gen_chunk_chan)
-	g.debug_info.destroy_chunk_q_len 	= cast(int)chan.len(w_map.destroy_chunk_chan)
-	g.debug_info.gen_vox_data_q_len 	= cast(int)chan.len(w_map.gen_vox_data_chan)
-	g.debug_info.gen_mesh_data_q_len 	= cast(int)chan.len(w_map.gen_mesh_data_chan)
-	g.debug_info.destroy_mesh_data_q_len= cast(int)chan.len(w_map.destroy_mesh_data_chan)
-	g.debug_info.upload_mesh_data_q_len = cast(int)chan.len(w_map.upload_mesh_data_chan)
+// get_w_map_debug_info::proc(w_map:^Map){
+// 	g.debug_info.gen_chunk_q_len 		= cast(int)chan.len(w_map.gen_chunk_chan)
+// 	g.debug_info.destroy_chunk_q_len 	= cast(int)chan.len(w_map.destroy_chunk_chan)
+// 	g.debug_info.gen_vox_data_q_len 	= cast(int)chan.len(w_map.gen_vox_data_chan)
+// 	g.debug_info.gen_mesh_data_q_len 	= cast(int)chan.len(w_map.gen_mesh_data_chan)
+// 	g.debug_info.destroy_mesh_data_q_len= cast(int)chan.len(w_map.destroy_mesh_data_chan)
+// 	g.debug_info.upload_mesh_data_q_len = cast(int)chan.len(w_map.upload_mesh_data_chan)
+// 
+// 	g.debug_info.space_lef_on_gpu_buff  = tg.free_list_space_lef(&w_map.chunks_in_mesh)
+// 
+// 	g.debug_info.light_qs_hm_len  		= cast(int)hm.len(w_map.light_qs_hm)
+// 	g.debug_info.chunks_map_len			= cast(int)len(w_map.chunks_map)
+// 	g.debug_info.chunks_len				= cast(int)hm.len(w_map.chunks)
+// 	// g.debug_info.chunks_voxel_data_len	= cast(int)hm.len(w_map.chunks_voxel_data)
+// 	g.debug_info.chunks_mesh_data_len	= cast(int)hm.len(w_map.chunks_mesh_data)
+// 
+// 	g.debug_info.pool_num_waiting = thread.pool_num_waiting(&w_map.t_pool)
+// 	g.debug_info.pool_num_in_processing = thread.pool_num_in_processing(&w_map.t_pool)
+// 	g.debug_info.pool_num_outstanding = thread.pool_num_outstanding(&w_map.t_pool)
+// 	g.debug_info.pool_num_done = thread.pool_num_done(&w_map.t_pool)
+// 
+// 
+// 	
+// }
 
-	g.debug_info.space_lef_on_gpu_buff  = tg.free_list_space_lef(&w_map.chunks_in_mesh)
 
-	g.debug_info.light_qs_hm_len  		= cast(int)hm.len(w_map.light_qs_hm)
-	g.debug_info.chunks_map_len			= cast(int)len(w_map.chunks_map)
-	g.debug_info.chunks_len				= cast(int)hm.len(w_map.chunks)
-	// g.debug_info.chunks_voxel_data_len	= cast(int)hm.len(w_map.chunks_voxel_data)
-	g.debug_info.chunks_mesh_data_len	= cast(int)hm.len(w_map.chunks_mesh_data)
+get_w_map_debug_info :: proc(w_map: ^Map) {
+    info := Vox_Render_Debug_Info{
+        // Chunk counts
+        chunks_map_len = cast(int)len(w_map.chunks_map),
+        chunks_len = cast(int)hm.len(w_map.chunks),
 
-	g.debug_info.pool_num_waiting = thread.pool_num_waiting(&w_map.t_pool)
-	g.debug_info.pool_num_in_processing = thread.pool_num_in_processing(&w_map.t_pool)
-	g.debug_info.pool_num_outstanding = thread.pool_num_outstanding(&w_map.t_pool)
-	g.debug_info.pool_num_done = thread.pool_num_done(&w_map.t_pool)
+        chunks_voxel_data_len = cast(int)hm.len(w_map.vox_chunk_hm),
+        chunks_mesh_data_len = cast(int)hm.len(w_map.chunks_mesh_data),
+        gpu_mesh_data_len = cast(int)hm.len(w_map.gpu_mesh_data_hm),
 
+        space_lef_on_gpu_buff = tg.free_list_space_lef(&w_map.chunks_in_mesh),
 
-	
+        // Generation queues
+        gen_chunk_q_len = cast(int)chan.len(w_map.gen_chunk_chan),
+        gen_vox_data_q_len = cast(int)chan.len(w_map.gen_vox_data_chan),
+
+        // Destruction queues
+        destroy_chunk_q_len = cast(int)chan.len(w_map.destroy_chunk_chan),
+        destroy_vox_data_q_len = cast(int)chan.len(w_map.destroy_vox_data_chan),
+        destroy_mesh_data_q_len = cast(int)chan.len(w_map.destroy_mesh_data_chan),
+
+        // Meshing queues
+        check_needs_meshing_q_len = cast(int)chan.len(w_map.check_needs_meshing_chan),
+        gen_mesh_data_q_len = cast(int)chan.len(w_map.gen_mesh_data_chan),
+
+        // Upload queue
+        upload_mesh_data_q_len = cast(int)chan.len(w_map.upload_mesh_data_chan),
+
+        // Block modification queue
+        set_block_q_len = cast(int)chan.len(w_map.set_block_chan),
+
+        // Lighting
+        light_qs_hm_len = cast(int)hm.len(w_map.light_qs_hm),
+
+        // Worker pool
+        pool_num_waiting = thread.pool_num_waiting(&w_map.t_pool),
+        pool_num_in_processing = thread.pool_num_in_processing(&w_map.t_pool),
+        pool_num_outstanding = thread.pool_num_outstanding(&w_map.t_pool),
+        pool_num_done = thread.pool_num_done(&w_map.t_pool),
+    }
+
+    g.debug_info = info
 }
 
 // Gen_Chunk_Q::hm.Dynamic_Handle_Map(Gen_Chunk_Q_Data,Gen_Chunk_Q_HD)
@@ -1802,23 +1864,68 @@ add_chunk::proc(w_map:^Map,pos:[4]int){
 Destroy_Chunk_Q_Data::struct{
 	data_hd:Chunk_HD,
 }
-manage_destroy_chunk_q::proc(w_map:^Map)->(did_work:bool){
-    // Keep deferred destruction bounded. Unsafe chunks are requeued instead
-    // of spinning, while later entries get a chance on the next update.
-    destroy_budget := min(g.settings.chunker_settings.max_chunk_unloads_per_update, MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE)
-    if destroy_budget < 1 { destroy_budget = 1 }
+// manage_destroy_chunk_q::proc(w_map:^Map)->(did_work:bool){
+//     // Keep deferred destruction bounded. Unsafe chunks are requeued instead
+//     // of spinning, while later entries get a chance on the next update.
+//     destroy_budget := min(g.settings.chunker_settings.max_chunk_unloads_per_update, MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE)
+//     if destroy_budget < 1 { destroy_budget = 1 }
+//     queued_count := cast(int)chan.len(w_map.destroy_chunk_chan)
+//     if queued_count > destroy_budget { queued_count = destroy_budget }
+//     for i := 0; i < queued_count; i += 1 {
+//         value, ok := chan.try_recv(w_map.destroy_chunk_chan)
+//         if !ok { break }
+//         if chunk_can_be_destroyed(w_map, value.data_hd) {
+//             destroy_chunk(w_map, value.data_hd)
+//             did_work = true
+//         } else {
+//             chan.send(w_map.destroy_chunk_chan, value)
+//         }
+//     }
+//     return
+// }
+
+manage_destroy_chunk_q::proc(
+    w_map:^Map,
+    gpu_idle:bool = false,
+)->(did_work:bool){
+	gpu_idle:=gpu_idle
+
+
+    destroy_budget := min(
+        g.settings.chunker_settings.max_chunk_unloads_per_update,
+        MAX_CHUNK_UNLOAD_CANDIDATES_PER_UPDATE,
+    )
+
+    if destroy_budget < 1 {
+        destroy_budget = 1
+    }
+
     queued_count := cast(int)chan.len(w_map.destroy_chunk_chan)
-    if queued_count > destroy_budget { queued_count = destroy_budget }
+    if queued_count > destroy_budget {
+        queued_count = destroy_budget
+    }
+
     for i := 0; i < queued_count; i += 1 {
-        value, ok := chan.try_recv(w_map.destroy_chunk_chan)
-        if !ok { break }
-        if chunk_can_be_destroyed(w_map, value.data_hd) {
-            destroy_chunk(w_map, value.data_hd)
+        value,ok := chan.try_recv(w_map.destroy_chunk_chan)
+        if !ok {
+            break
+        }
+
+        if chunk_can_be_destroyed(w_map,value.data_hd) {
+            // Wait once for this batch, not once per chunk.
+            if !gpu_idle {
+                ok := sdl.WaitForGPUIdle(s.gpu_device)
+                assert(ok,"SDL WaitForGPUIdle Failed")
+                gpu_idle = true
+            }
+
+            destroy_chunk(w_map,value.data_hd)
             did_work = true
-        } else {
-            chan.send(w_map.destroy_chunk_chan, value)
+        }else{
+            chan.send(w_map.destroy_chunk_chan,value)
         }
     }
+
     return
 }
 
@@ -2208,6 +2315,50 @@ check_if_chunk_needs_meshing_side :: proc(
 	check_chunk_side_needs_meshing(w_map,chunk_hd,chunk_data,side)
 }
 
+get_coarser_neighbor_pos :: proc(
+    chunk_pos: [4]int,
+    side: Model_Sides,
+) -> (coarse_pos: [4]int, ok: bool) {
+    if side == .extra || chunk_pos.w <= 0 {
+        return
+    }
+
+    size := chunk_pos.w
+    coarse_size := size * 2
+    face_axis := int(side) / 2
+    offset := model_side_to_offset(side)
+
+    coarse_pos = chunk_pos
+
+    for axis in 0..<3 {
+        if axis == face_axis {
+            face := chunk_pos[axis]
+
+            if offset[axis] > 0 {
+                face += size
+            }
+
+            // A coarse chunk must start or end exactly at this face.
+            // Do not mistake the current chunk's overlapping parent
+            // for an adjacent chunk.
+            if floor_div(face, coarse_size) * coarse_size != face {return}
+
+            if offset[axis] > 0 {
+                coarse_pos[axis] = face
+            } else {
+                coarse_pos[axis] = face - coarse_size
+            }
+        } else {
+            sample := chunk_pos[axis] + size / 2
+            coarse_pos[axis] =
+                floor_div(sample, coarse_size) * coarse_size
+        }
+    }
+
+    coarse_pos.w = coarse_size
+    return coarse_pos, true
+}
+
 check_chunk_side_needs_meshing :: proc(
 	w_map:^Map,
 	chunk_hd:Chunk_HD,
@@ -2225,9 +2376,52 @@ check_chunk_side_needs_meshing :: proc(
 	neighbor_chunk_hds: [4]Chunk_HD
 	neighbor_chunk_hds[0] = neighbor_chunk_hd
 
+
+
+	
 	if !neighbor_exists {
+		// This chunk might be one of the four fine chunks belonging
+		// to a coarser neighbor. Recheck that coarse chunk whenever
+		// another fine neighbor becomes ready.
+		coarse_size := lod_size * 2
+		coarse_sample := chunk_data.pos.xyz
+		face_axis := int(side)/2
+	
+		for axis in 0..<3 {
+			if axis != face_axis {
+				coarse_sample[axis] += lod_size/2
+			}
+		}
+	
+		if offset[face_axis] > 0 {
+			coarse_sample[face_axis] += lod_size
+		}else{
+			coarse_sample[face_axis] -= 1
+		}
+	
+		coarse_key := [4]int{
+			floor_div(coarse_sample.x,coarse_size)*coarse_size,
+			floor_div(coarse_sample.y,coarse_size)*coarse_size,
+			floor_div(coarse_sample.z,coarse_size)*coarse_size,
+			coarse_size,
+		}
+	
+		check_if_chunk_needs_meshing_side(
+			w_map,
+			coarse_key,
+			model_side_opposite(side),
+		)
+	
 		if lod_size <= 1 { return }
+	
 		half := lod_size/2
+
+
+
+
+// 	if !neighbor_exists {
+// 		if lod_size <= 1 { return }
+		// half := lod_size/2
 		u_offset,v_offset:[4]int
 		switch side {
 		case .pos_x, .neg_x:
@@ -2245,7 +2439,7 @@ check_chunk_side_needs_meshing :: proc(
 
 		lower_lod_base := chunk_data.pos
 		lower_lod_base.w = half
-		face_axis := int(side)/2
+		// face_axis := int(side)/2
 		if offset[face_axis] > 0 { lower_lod_base[face_axis] += lod_size }
 		else { lower_lod_base[face_axis] -= half }
 
@@ -2322,19 +2516,35 @@ manage_gen_mesh_data_q::proc(w_map:^Map)->(did_work:bool){
 	}
 	return
 }
+// add_to_gen_mesh_data_q::proc(w_map:^Map, chunk_hd:Chunk_HD, side:Model_Sides){
+// 	chunk, chunk_ok:=hm.get(&w_map.chunks,chunk_hd)
+// 	if !chunk_ok { return }
+// 	atom.atomic_rw_mutex_lock(&chunk.data_rw_mutex)
+// 	if chunk.retiring || chunk.mesh_q_state[side] == .in_q {
+// 		atom.atomic_rw_mutex_unlock(&chunk.data_rw_mutex)
+// 		return
+// 	}
+// 	chunk.mesh_q_state[side] = .in_q
+// 	// Keep the previous GPU side visible until a replacement mesh uploads.
+// 	atom.atomic_rw_mutex_unlock(&chunk.data_rw_mutex)
+// 	chan.send(w_map.gen_mesh_data_chan,Gen_Mesh_Data_Q_Data{data_hd=chunk_hd,side=side})
+// 	return
+// }
+
 add_to_gen_mesh_data_q::proc(w_map:^Map, chunk_hd:Chunk_HD, side:Model_Sides){
-	chunk, chunk_ok:=hm.get(&w_map.chunks,chunk_hd)
-	if !chunk_ok { return }
-	atom.atomic_rw_mutex_lock(&chunk.data_rw_mutex)
-	if chunk.retiring || chunk.mesh_q_state[side] == .in_q {
-		atom.atomic_rw_mutex_unlock(&chunk.data_rw_mutex)
-		return
-	}
-	chunk.mesh_q_state[side] = .in_q
-	// Keep the previous GPU side visible until a replacement mesh uploads.
-	atom.atomic_rw_mutex_unlock(&chunk.data_rw_mutex)
-	chan.send(w_map.gen_mesh_data_chan,Gen_Mesh_Data_Q_Data{data_hd=chunk_hd,side=side})
-	return
+    chunk, chunk_ok := hm.get(&w_map.chunks, chunk_hd)
+    if !chunk_ok { return }
+    atom.atomic_rw_mutex_lock(&chunk.data_rw_mutex)
+    if chunk.retiring || chunk.mesh_q_state[side] == .in_q {
+        atom.atomic_rw_mutex_unlock(&chunk.data_rw_mutex)
+        return
+    }
+    chunk.mesh_q_state[side] = .in_q
+    // The old GPU mesh remains visible, but it is no longer a valid
+    // replacement mesh for LOD retirement.
+    chunk.mesh_gpu_ready_mask -= {side}
+    atom.atomic_rw_mutex_unlock(&chunk.data_rw_mutex)
+    chan.send(w_map.gen_mesh_data_chan,Gen_Mesh_Data_Q_Data{data_hd=chunk_hd,side=side},)
 }
 do_a_gen_mesh_data_q::proc(w_map:^Map,q:Gen_Mesh_Data_Q_Data){
 	chunk, chunk_ok := hm.get(&w_map.chunks, q.data_hd)
@@ -2599,14 +2809,18 @@ update_chunk_lighting_with_lock :: proc(t: Light_Chunk_Task) {
 	update_chunk_lighting(t)
 }
 
+
 update_chunk_lighting::proc(t:Light_Chunk_Task) {
-	info:=fill_out_light_chunk_info(t)
-	if len(info.light_q.remove_q) > 0 {
-		update_chunk_lighting_remove(t)
-	}else if len(info.light_q.add_q) > 0 ||len(info.light_q.seed_q) > 0 {
-		update_chunk_lighting_add(t)
-	}
+    q,q_ok := hm.get(&t.w_map.light_qs_hm,t.light_q_hd)
+    if !q_ok { return }
+
+    if len(q.remove_q) > 0 {
+        update_chunk_lighting_remove(t)
+    }else if len(q.add_q) > 0 || len(q.seed_q) > 0 {
+        update_chunk_lighting_add(t)
+    }
 }
+
 update_chunk_lighting_remove::proc(t:Light_Chunk_Task) {
 	info:=fill_out_light_chunk_info(t)
 
@@ -3005,12 +3219,36 @@ notify_coarser_neighbors_for_meshing :: proc(w_map: ^Map, fine_chunk: ^Chunk) {
 	// neighbors, so diagonal corner-light dependencies trigger a remesh too.
 	for offset, _ in FULL_DIR_OFFSETS_r {
 		coarse_pos: [4]int
+		// for axis in 0..<3 {
+		// 	target := fine_pos[axis]
+		// 	if offset[axis] > 0 { target -= 1 }
+		// 	else if offset[axis] < 0 { target += fine_size }
+		// 	coarse_pos[axis] = floor_div(target, coarse_size) * coarse_size
+		// }
+
+
+		// for axis in 0..<3 {
+		//     target := fine_pos[axis]
+		// 
+		//     if offset[axis] > 0 {
+		//         target += fine_size
+		//     } else if offset[axis] < 0 {
+		//         target -= 1
+		//     } else {
+		//         target += fine_size/2
+		//     }
+		// 
+		//     coarse_pos[axis] = floor_div(target, coarse_size) * coarse_size
+		// }
+
 		for axis in 0..<3 {
-			target := fine_pos[axis]
-			if offset[axis] > 0 { target -= 1 }
-			else if offset[axis] < 0 { target += fine_size }
-			coarse_pos[axis] = floor_div(target, coarse_size) * coarse_size
+		    target := fine_pos[axis]
+		    if offset[axis] > 0 { target += fine_size }
+		    else if offset[axis] < 0 { target -= 1 }
+		    else { target += fine_size/2 }
+		    coarse_pos[axis] = floor_div(target, coarse_size) * coarse_size
 		}
+
 		coarse_pos.w = coarse_size
 
 		duplicate := false
@@ -3293,9 +3531,9 @@ gather_mesh_light_neighbors_locked :: proc(
 				neighbors[direction].has_coarse_lod = true
 			}
 		}
-		if neighbors[direction].fine_count > 0 && neighbors[direction].fine_count < combination_count && !neighbors[direction].has_coarse_lod {
-			return neighbors, false
-		}
+		// if neighbors[direction].fine_count > 0 && neighbors[direction].fine_count < combination_count && !neighbors[direction].has_coarse_lod {
+		// 	return neighbors, false
+		// }
 	}
 	return neighbors, true
 }
@@ -3779,40 +4017,212 @@ mesh_by_bit_mask :: proc(
 	chunk_light_data,chunk_light_ok:=get_light_chunk_data(t.w_map,prepared.chunk_light_hd)
 	if !chunk_light_ok {log.log(.Error,"mesh_by_bit_mask: invalid chunk light data",prepared.chunk_light_hd);return}
 
+	light_sample_cache: Mesh_Light_Sample_Cache
+
 	assert(chunk_vox_data.backing_mask_data != nil)
 	assert(chunk_vox_data.backing_world_data != nil)
 
 	chunk_mask,chunk_mask_ok := hm.get(&chunk_vox_data.backing_mask_data.hm,chunk_vox_data.vox_mask_hd)
 	if !chunk_mask_ok {log.log(.Error,"failed, chunk mask not valid",chunk_vox_data.vox_mask_hd);return}
 
-	neighbor_mask,neighbor_mask_ok := hm.get(&neighbor_vox.backing_mask_data.hm,neighbor_vox.vox_mask_hd)
+// 	neighbor_mask,neighbor_mask_ok := hm.get(&neighbor_vox.backing_mask_data.hm,neighbor_vox.vox_mask_hd)
+// 
+// 	sampled_neighbor_mask:[CHUNK_SIZE * CHUNK_SIZE]u32
+// 	cur_neighbor_mask:^[CHUNK_SIZE * CHUNK_SIZE]u32
+// 
+// 	if prepared.has_4_neighbors {
+// 		masks:[4][CHUNK_SIZE * CHUNK_SIZE]u32
+// 
+// 		// for i in 0..<4 {
+// 		// 	n_mask,n_mask_ok := hm.get(&neighbors_vox[i].backing_mask_data.hm,neighbors_vox[i].vox_mask_hd)
+// 		// 	if !n_mask_ok {log.log(.Error,"failed, neighbor mask not valid",prepared.neighbor_vox_hd[i]);return}
+// 		// 	masks[i] = n_mask.is_opaque_mask
+// 		// }
+// 
+// 		for i in 0..<4 {
+// 			n_mask,n_mask_ok := hm.get(&neighbors_vox[i].backing_mask_data.hm,neighbors_vox[i].vox_mask_hd)
+// 			if n_mask_ok {
+// 				masks[i] = n_mask.is_opaque_mask
+// 			}
+// 		}
+// 
+// 		switch t.side {
+// 		case .pos_x,.neg_x:
+// 			sampled_neighbor_mask = sample_4_neighbor_masks_x(masks,t.side)
+// 		case .pos_y,.neg_y:
+// 			sampled_neighbor_mask = sample_4_neighbor_masks_y(masks,t.side)
+// 		case .pos_z,.neg_z:
+// 			sampled_neighbor_mask = sample_4_neighbor_masks_z(masks,t.side)
+// 		case .extra:
+// 		}
+// 
+// 		cur_neighbor_mask = &sampled_neighbor_mask
+// 	}else if neighbor_mask_ok {
+// 		cur_neighbor_mask = &neighbor_mask.is_opaque_mask
+// 	}
 
-	sampled_neighbor_mask:[CHUNK_SIZE * CHUNK_SIZE]u32
-	cur_neighbor_mask:^[CHUNK_SIZE * CHUNK_SIZE]u32
+
+	
+	neighbor_mask,neighbor_mask_ok := hm.get(
+		&neighbor_vox.backing_mask_data.hm,
+		neighbor_vox.vox_mask_hd,
+	)
+	
+	sampled_neighbor_mask: [CHUNK_SIZE * CHUNK_SIZE]u32
+	cur_neighbor_mask: ^[CHUNK_SIZE * CHUNK_SIZE]u32
+	
+	// if prepared.has_4_neighbors {
+	// 	masks: [4][CHUNK_SIZE * CHUNK_SIZE]u32
+	// 
+	// 	for i in 0..<4 {
+	// 		n_mask,n_mask_ok := hm.get(
+	// 			&neighbors_vox[i].backing_mask_data.hm,
+	// 			neighbors_vox[i].vox_mask_hd,
+	// 		)
+	// 
+	// 		if n_mask_ok {
+	// 			masks[i] = n_mask.is_opaque_mask
+	// 			continue
+	// 		}
+	// 
+	// 		// A .u0 chunk has no mask because it contains one
+	// 		// uniform palette entry. Reconstruct its opacity.
+	// 		neighbor_ab := &neighbors_vox[i].backing_chunk_data_abstract
+	// 
+	// 		if neighbor_ab.palette_size != .u0 {
+	// 			log.log(.Error, "missing mask for non-u0 neighbor", prepared.neighbor_vox_hd[i])
+	// 			return
+	// 		}
+	// 
+	// 		uniform_item,item_ok := reg.get(&g.item_reg,neighbor_ab.pal[0].item)
+	// 		if !item_ok {
+	// 			log.log(.Error, "invalid uniform neighbor item", prepared.neighbor_vox_hd[i])
+	// 			return
+	// 		}
+	// 
+	// 		if uniform_item.is_opaque {
+	// 			for mask_index in 0..<CHUNK_SIZE * CHUNK_SIZE {
+	// 				masks[i][mask_index] = ~u32(0)
+	// 			}
+	// 		}
+	// 	}
+	// 
+	// 	switch t.side {
+	// 	case .pos_x,.neg_x:
+	// 		sampled_neighbor_mask = sample_4_neighbor_masks_x(masks,t.side)
+	// 	case .pos_y,.neg_y:
+	// 		sampled_neighbor_mask = sample_4_neighbor_masks_y(masks,t.side)
+	// 	case .pos_z,.neg_z:
+	// 		sampled_neighbor_mask = sample_4_neighbor_masks_z(masks,t.side)
+	// 	case .extra:
+	// 	}
+	// 
+	// 	cur_neighbor_mask = &sampled_neighbor_mask
+	// 
+	// } else if neighbor_mask_ok {
+	// 	cur_neighbor_mask = &neighbor_mask.is_opaque_mask
+	// 
+	// } else {
+	// 	// Same-LOD neighbor with a uniform .u0 palette.
+	// 	neighbor_ab := &neighbor_vox.backing_chunk_data_abstract
+	// 
+	// 	if neighbor_ab.palette_size != .u0 {
+	// 		log.log(.Error, "missing mask for non-u0 neighbor", prepared.neighbor_vox_hd[0])
+	// 		return
+	// 	}
+	// 
+	// 	uniform_item,item_ok := reg.get(&g.item_reg,neighbor_ab.pal[0].item)
+	// 	if !item_ok {
+	// 		log.log(.Error, "invalid uniform neighbor item", prepared.neighbor_vox_hd[0])
+	// 		return
+	// 	}
+	// 
+	// 	if uniform_item.is_opaque {
+	// 		for mask_index in 0..<CHUNK_SIZE * CHUNK_SIZE {
+	// 			sampled_neighbor_mask[mask_index] = ~u32(0)
+	// 		}
+	// 	}
+	// 
+	// 	cur_neighbor_mask = &sampled_neighbor_mask
+	// }
+
+
+
+ 
 
 	if prepared.has_4_neighbors {
-		masks:[4][CHUNK_SIZE * CHUNK_SIZE]u32
-
-		for i in 0..<4 {
-			n_mask,n_mask_ok := hm.get(&neighbors_vox[i].backing_mask_data.hm,neighbors_vox[i].vox_mask_hd)
-			if !n_mask_ok {log.log(.Error,"failed, neighbor mask not valid",prepared.neighbor_vox_hd[i]);return}
-			masks[i] = n_mask.is_opaque_mask
-		}
-
-		switch t.side {
-		case .pos_x,.neg_x:
-			sampled_neighbor_mask = sample_4_neighbor_masks_x(masks,t.side)
-		case .pos_y,.neg_y:
-			sampled_neighbor_mask = sample_4_neighbor_masks_y(masks,t.side)
-		case .pos_z,.neg_z:
-			sampled_neighbor_mask = sample_4_neighbor_masks_z(masks,t.side)
-		case .extra:
-		}
-
-		cur_neighbor_mask = &sampled_neighbor_mask
-	}else if neighbor_mask_ok {
-		cur_neighbor_mask = &neighbor_mask.is_opaque_mask
+	    masks: [4][CHUNK_SIZE * CHUNK_SIZE]u32
+	
+	    for i in 0..<4 {
+	        n_mask, n_mask_ok := hm.get(
+	            &neighbors_vox[i].backing_mask_data.hm,
+	            neighbors_vox[i].vox_mask_hd,
+	        )
+	
+	        if n_mask_ok {
+	            masks[i] = n_mask.is_opaque_mask
+	            continue
+	        }
+	
+	        // A .u0 chunk is uniform and legitimately has no mask.
+	        uniform_ab := &neighbors_vox[i].backing_chunk_data_abstract
+	        if uniform_ab.palette_size != .u0 {
+	            log.log(.Error, "missing mask for non-uniform LOD neighbor", prepared.neighbor_vox_hd[i])
+	            return
+	        }
+	
+	        uniform_item, item_ok := reg.get(&g.item_reg, uniform_ab.pal[0].item)
+	        if !item_ok {
+	            log.log(.Error, "invalid uniform LOD neighbor palette", prepared.neighbor_vox_hd[i])
+	            return
+	        }
+	
+	        if uniform_item.is_opaque {
+	            for mask_index in 0..<CHUNK_SIZE * CHUNK_SIZE {
+	                masks[i][mask_index] = ~u32(0)
+	            }
+	        }
+	    }
+	
+	    switch t.side {
+	    case .pos_x, .neg_x:
+	        sampled_neighbor_mask = sample_4_neighbor_masks_x(masks, t.side)
+	    case .pos_y, .neg_y:
+	        sampled_neighbor_mask = sample_4_neighbor_masks_y(masks, t.side)
+	    case .pos_z, .neg_z:
+	        sampled_neighbor_mask = sample_4_neighbor_masks_z(masks, t.side)
+	    case .extra:
+	    }
+	
+	    cur_neighbor_mask = &sampled_neighbor_mask
+	} else if neighbor_mask_ok {
+	    cur_neighbor_mask = &neighbor_mask.is_opaque_mask
+	} else {
+	    // Handle a uniform same-LOD neighbor too.
+	    uniform_ab := &neighbor_vox.backing_chunk_data_abstract
+	    if uniform_ab.palette_size != .u0 {
+	        log.log(.Error, "missing neighbor mask", prepared.neighbor_vox_hd[0])
+	        return
+	    }
+	
+	    uniform_item, item_ok := reg.get(&g.item_reg, uniform_ab.pal[0].item)
+	    if !item_ok {
+	        log.log(.Error, "invalid uniform neighbor palette", prepared.neighbor_vox_hd[0])
+	        return
+	    }
+	
+	    if uniform_item.is_opaque {
+	        for mask_index in 0..<CHUNK_SIZE * CHUNK_SIZE {
+	            sampled_neighbor_mask[mask_index] = ~u32(0)
+	        }
+	    }
+	
+	    cur_neighbor_mask = &sampled_neighbor_mask
 	}
+
+
+
+
 
 	meshing_chunk_info:Meshing_Chunk_Info={
 		vox_data = chunk_vox_data,
@@ -3839,30 +4249,53 @@ mesh_by_bit_mask :: proc(
 
 		neighbor_mask_value:u32
 
+		// if lookup.y_shift == 1 {
+		// 	neighbor_mask_value = opaque_mask >> 1
+		// 	if neighbor_mask_ok {
+		// 		neighbor_mask_value |= (cur_neighbor_mask[index] & 1) << 31
+		// 	}else{
+		// 		neighbor_mask_value |= u32(1) << 31
+		// 	}
+		// }else if lookup.y_shift == -1 {
+		// 	neighbor_mask_value = opaque_mask << 1
+		// 	if neighbor_mask_ok {
+		// 		neighbor_mask_value |= cur_neighbor_mask[index] >> 31
+		// 	}else{
+		// 		neighbor_mask_value |= 1
+		// 	}
+		// }else{
+		// 	edge_index := (index / lookup.edge_divisor) % CHUNK_SIZE
+		// 	if edge_index == lookup.edge_value {
+		// 		if cur_neighbor_mask != nil {
+		// 			neighbor_mask_value = cur_neighbor_mask[index+lookup.edge_offset]
+		// 		}
+		// 	}else{
+		// 		neighbor_mask_value = chunk_mask.is_opaque_mask[index+lookup.inside_offset]
+		// 	}
+		// }
+
+
+
+
 		if lookup.y_shift == 1 {
 			neighbor_mask_value = opaque_mask >> 1
-			if neighbor_mask_ok {
-				neighbor_mask_value |= (cur_neighbor_mask[index] & 1) << 31
-			}else{
-				neighbor_mask_value |= u32(1) << 31
-			}
+			neighbor_mask_value |= (cur_neighbor_mask[index] & 1) << 31
+		
 		}else if lookup.y_shift == -1 {
 			neighbor_mask_value = opaque_mask << 1
-			if neighbor_mask_ok {
-				neighbor_mask_value |= cur_neighbor_mask[index] >> 31
-			}else{
-				neighbor_mask_value |= 1
-			}
+			neighbor_mask_value |= cur_neighbor_mask[index] >> 31
+		
 		}else{
 			edge_index := (index / lookup.edge_divisor) % CHUNK_SIZE
+		
 			if edge_index == lookup.edge_value {
-				if cur_neighbor_mask != nil {
-					neighbor_mask_value = cur_neighbor_mask[index+lookup.edge_offset]
-				}
+				neighbor_mask_value = cur_neighbor_mask[index+lookup.edge_offset]
 			}else{
 				neighbor_mask_value = chunk_mask.is_opaque_mask[index+lookup.inside_offset]
 			}
 		}
+
+
 
 		visible_mask := current_mask & ~(neighbor_mask_value & opaque_mask)
 
@@ -3927,15 +4360,7 @@ mesh_by_bit_mask :: proc(
 						if geometry_index >= 0 {
 
 							geometry:=&g.all_face_data[geometry_index]
-							face.texture_face_index = cast(u16)connected_texture_face_index(
-								t.w_map,
-								&prepared,
-								chunk_vox_data,
-								local_block_pos,
-								block_p_d.item,
-								item.texture_data.sides[geometry.texture_slot],
-								t.side,
-							)
+
 
 							occluded:=face_is_fully_occluded_by_chain(
 								vox_data,
@@ -3963,15 +4388,25 @@ mesh_by_bit_mask :: proc(
 								)
 							}
 							if !occluded {
+								face.texture_face_index = cast(u16)connected_texture_face_index(
+									t.w_map,
+									&prepared,
+									chunk_vox_data,
+									local_block_pos,
+									block_p_d.item,
+									item.texture_data.sides[geometry.texture_slot],
+									t.side,
+								)
 								if !voxel_light_sampled {
 									for corner_id in 0..<4 {
-										voxel_light[corner_id]=sample_corner_light(
+										voxel_light[corner_id] = sample_corner_light(
 											t.w_map,
 											chunk_light_data,
 											&prepared,
 											t.side,
-											x,cast(int)y,z,
+											x, cast(int)y, z,
 											corner_id,
+											&light_sample_cache,
 										)
 									}
 									voxel_light_sampled=true
@@ -4038,13 +4473,14 @@ mesh_by_bit_mask :: proc(
 
 								if !voxel_light_sampled {
 									for corner_id in 0..<4 {
-										voxel_light[corner_id]=sample_corner_light(
+										voxel_light[corner_id] = sample_corner_light(
 											t.w_map,
 											chunk_light_data,
 											&prepared,
 											t.side,
-											x,cast(int)y,z,
+											x, cast(int)y, z,
 											corner_id,
+											&light_sample_cache,
 										)
 									}
 									voxel_light_sampled=true
@@ -4312,24 +4748,36 @@ LIGHT_CORNER_SAMPLE_OFFSETS :: [Directions][4][4][3]int{
 	},
 }
 
+Mesh_Light_Sample_Cache :: struct {
+    neighbor_light_cache: [Full_Directions]^Light_Chunk_Data,
+    neighbor_light_checked: [Full_Directions]bool,
+
+    fine_light_cache: [Full_Directions][4]^Light_Chunk_Data,
+    fine_light_checked: [Full_Directions][4]bool,
+
+    coarse_light_cache: [Full_Directions]^Light_Chunk_Data,
+    coarse_light_checked: [Full_Directions]bool,
+}
+
 sample_corner_light :: proc(
-	w_map: ^Map,
-	light_data: ^Light_Chunk_Data,
-	prepared: ^Mesh_Prepared_Chunk_Data,
-	side: Model_Sides,
-	x, y, z: int,
-	corner_id: int,
+    w_map: ^Map,
+    light_data: ^Light_Chunk_Data,
+    prepared: ^Mesh_Prepared_Chunk_Data,
+    side: Model_Sides,
+    x, y, z: int,
+    corner_id: int,
+    cache: ^Mesh_Light_Sample_Cache,
 ) -> u32 {
 	if side == .extra { return LIGHT_MAX_PACKED }
 
 	side_index := cast(Directions)side
 	corner_sample_offsets := LIGHT_CORNER_SAMPLE_OFFSETS_r[side_index][corner_id]
-	neighbor_light_cache: [Full_Directions]^Light_Chunk_Data
-	neighbor_light_checked: [Full_Directions]bool
-	fine_light_cache: [Full_Directions][4]^Light_Chunk_Data
-	fine_light_checked: [Full_Directions][4]bool
-	coarse_light_cache: [Full_Directions]^Light_Chunk_Data
-	coarse_light_checked: [Full_Directions]bool
+	// neighbor_light_cache: [Full_Directions]^Light_Chunk_Data
+	// neighbor_light_checked: [Full_Directions]bool
+	// fine_light_cache: [Full_Directions][4]^Light_Chunk_Data
+	// fine_light_checked: [Full_Directions][4]bool
+	// coarse_light_cache: [Full_Directions]^Light_Chunk_Data
+	// coarse_light_checked: [Full_Directions]bool
 	sun_light_weighted_sum: [3]int
 	block_light_weighted_sum: [3]int
 
@@ -4356,14 +4804,14 @@ sample_corner_light :: proc(
 
 			// Prefer an equal-LOD neighbor. Resolve the handle locally and cache
 			// only for this corner calculation; no pointers survive the call.
-			if !neighbor_light_checked[neighbor_direction] {
+			if !cache.neighbor_light_checked[neighbor_direction] {
 				if neighbor.same_lod != {} {
-					neighbor_light_cache[neighbor_direction], _ = get_light_chunk_data(w_map,neighbor.same_lod)
+					cache.neighbor_light_cache[neighbor_direction], _ = get_light_chunk_data(w_map,neighbor.same_lod)
 				}
-				neighbor_light_checked[neighbor_direction] = true
+				cache.neighbor_light_checked[neighbor_direction] = true
 			}
-			if neighbor_light_cache[neighbor_direction] != nil {
-				sample_light_data = neighbor_light_cache[neighbor_direction]
+			if cache.neighbor_light_cache[neighbor_direction] != nil {
+				sample_light_data = cache.neighbor_light_cache[neighbor_direction]
 				for axis_index in 0..<3 {
 					if local_sample_position[axis_index] < 0 { local_sample_position[axis_index] += CHUNK_SIZE }
 					else if local_sample_position[axis_index] >= CHUNK_SIZE { local_sample_position[axis_index] -= CHUNK_SIZE }
@@ -4392,12 +4840,12 @@ sample_corner_light :: proc(
 						candidate_local_position[axis_index] = relative_world_position/fine_neighbor.size
 					}
 					if !inside_fine_neighbor { continue }
-					if !fine_light_checked[neighbor_direction][fine_index] {
-						fine_light_cache[neighbor_direction][fine_index], _ = get_light_chunk_data(w_map,fine_neighbor.light_hd)
-						fine_light_checked[neighbor_direction][fine_index] = true
+					if !cache.fine_light_checked[neighbor_direction][fine_index] {
+						cache.fine_light_cache[neighbor_direction][fine_index], _ = get_light_chunk_data(w_map,fine_neighbor.light_hd)
+						cache.fine_light_checked[neighbor_direction][fine_index] = true
 					}
-					if fine_light_cache[neighbor_direction][fine_index] == nil { continue }
-					sample_light_data = fine_light_cache[neighbor_direction][fine_index]
+					if cache.fine_light_cache[neighbor_direction][fine_index] == nil { continue }
+					sample_light_data = cache.fine_light_cache[neighbor_direction][fine_index]
 					local_sample_position = candidate_local_position
 					found_neighbor = true
 					break
@@ -4416,12 +4864,12 @@ sample_corner_light :: proc(
 						coarse_local_position[axis_index] = relative_world_position/coarse_neighbor.size
 					}
 					if inside_coarse_neighbor {
-						if !coarse_light_checked[neighbor_direction] {
-							coarse_light_cache[neighbor_direction], _ = get_light_chunk_data(w_map,coarse_neighbor.light_hd)
-							coarse_light_checked[neighbor_direction] = true
+						if !cache.coarse_light_checked[neighbor_direction] {
+							cache.coarse_light_cache[neighbor_direction], _ = get_light_chunk_data(w_map,coarse_neighbor.light_hd)
+							cache.coarse_light_checked[neighbor_direction] = true
 						}
-						if coarse_light_cache[neighbor_direction] != nil {
-							sample_light_data = coarse_light_cache[neighbor_direction]
+						if cache.coarse_light_cache[neighbor_direction] != nil {
+							sample_light_data = cache.coarse_light_cache[neighbor_direction]
 							local_sample_position = coarse_local_position
 							found_neighbor = true
 						}
@@ -4495,19 +4943,38 @@ Upload_Mesh_Data_Q_Data::struct{
 	side:Model_Sides,
 	// q_state:Q_State,
 }
+// manage_upload_mesh_data_q::proc(w_map:^Map)->(did_work:bool){
+// 	copy_cmd_buf:=sdl.AcquireGPUCommandBuffer(s.gpu_device)	
+// 	copy_pass := sdl.BeginGPUCopyPass(copy_cmd_buf)
+// 	for {
+// 		value, ok := chan.try_recv(w_map.upload_mesh_data_chan)
+// 		if !ok {break }
+// 		did_work=true
+// 		do_a_upload_mesh_data_q(w_map, value, copy_pass)
+// 	}
+// 	sdl.EndGPUCopyPass(copy_pass)
+// 	ok := sdl.SubmitGPUCommandBuffer(copy_cmd_buf);	assert(ok, "SDL SubmitGPUCommandBuffer Failed")
+// 	return
+// }
+
 manage_upload_mesh_data_q::proc(w_map:^Map)->(did_work:bool){
-	copy_cmd_buf:=sdl.AcquireGPUCommandBuffer(s.gpu_device)	
-	copy_pass := sdl.BeginGPUCopyPass(copy_cmd_buf)
-	for {
-		value, ok := chan.try_recv(w_map.upload_mesh_data_chan)
-		if !ok {break }
-		did_work=true
-		do_a_upload_mesh_data_q(w_map, value, copy_pass)
-	}
-	sdl.EndGPUCopyPass(copy_pass)
-	ok := sdl.SubmitGPUCommandBuffer(copy_cmd_buf);	assert(ok, "SDL SubmitGPUCommandBuffer Failed")
-	return
+    // Only process the messages that were queued when this function started.
+    // Any retries remain queued until the next update.
+    queued_count := cast(int)chan.len(w_map.upload_mesh_data_chan)
+    copy_cmd_buf := sdl.AcquireGPUCommandBuffer(s.gpu_device)
+    copy_pass := sdl.BeginGPUCopyPass(copy_cmd_buf)
+    for i := 0; i < queued_count; i += 1 {
+        value,ok := chan.try_recv(w_map.upload_mesh_data_chan)
+        if !ok {break}
+        did_work = true
+        do_a_upload_mesh_data_q(w_map,value,copy_pass)
+    }
+    sdl.EndGPUCopyPass(copy_pass)
+    ok := sdl.SubmitGPUCommandBuffer(copy_cmd_buf)
+    assert(ok,"SDL SubmitGPUCommandBuffer Failed")
+    return
 }
+
 add_to_upload_mesh_data_q::proc(
 	w_map:^Map,
 	data_hd:Chunk_HD,
@@ -4517,81 +4984,248 @@ add_to_upload_mesh_data_q::proc(
 	chan.send(w_map.upload_mesh_data_chan, Upload_Mesh_Data_Q_Data{data_hd=data_hd, mesh_hd=mesh_hd, side=side})
 	return
 }
-do_a_upload_mesh_data_q::proc(w_map:^Map,q:Upload_Mesh_Data_Q_Data, copy_pass: ^sdl.GPUCopyPass){
-	chunk, chunk_ok := hm.get(&w_map.chunks, q.data_hd)
-	if !chunk_ok {
-		add_to_destroy_mesh_data_q(w_map, q.mesh_hd)
-		return
-	}
-	atom.atomic_rw_mutex_shared_lock(&chunk.data_rw_mutex)
-	retiring := chunk.retiring
-	atom.atomic_rw_mutex_shared_unlock(&chunk.data_rw_mutex)
-	if retiring {
-		add_to_destroy_mesh_data_q(w_map, q.mesh_hd)
-		return
-	}
-	upload_chunk_side_to_gpu(w_map,q.data_hd,q.mesh_hd,q.side,copy_pass)
+// do_a_upload_mesh_data_q::proc(w_map:^Map,q:Upload_Mesh_Data_Q_Data, copy_pass: ^sdl.GPUCopyPass){
+// 	chunk, chunk_ok := hm.get(&w_map.chunks, q.data_hd)
+// 	if !chunk_ok {
+// 		add_to_destroy_mesh_data_q(w_map, q.mesh_hd)
+// 		return
+// 	}
+// 	atom.atomic_rw_mutex_shared_lock(&chunk.data_rw_mutex)
+// 	retiring := chunk.retiring
+// 	atom.atomic_rw_mutex_shared_unlock(&chunk.data_rw_mutex)
+// 	if retiring {
+// 		add_to_destroy_mesh_data_q(w_map, q.mesh_hd)
+// 		return
+// 	}
+// 	upload_chunk_side_to_gpu(w_map,q.data_hd,q.mesh_hd,q.side,copy_pass)
+// }
+
+do_a_upload_mesh_data_q::proc(
+    w_map:^Map,
+    q:Upload_Mesh_Data_Q_Data,
+    copy_pass:^sdl.GPUCopyPass,
+){
+    chunk,chunk_ok := hm.get(&w_map.chunks,q.data_hd)
+
+    if !chunk_ok {
+        add_to_destroy_mesh_data_q(w_map,q.mesh_hd)
+        return
+    }
+
+    atom.atomic_rw_mutex_lock(&chunk.data_rw_mutex)
+
+    if chunk.retiring {
+        // This upload is being discarded.
+        chunk.mesh_q_state[q.side] = .usable
+
+        atom.atomic_rw_mutex_unlock(&chunk.data_rw_mutex)
+
+        add_to_destroy_mesh_data_q(w_map,q.mesh_hd)
+        return
+    }
+    atom.atomic_rw_mutex_unlock(&chunk.data_rw_mutex)
+    upload_chunk_side_to_gpu(w_map,q.data_hd,q.mesh_hd,q.side,copy_pass,)
 }
 
 // upload_chunk_side_to_gpu::proc(w_map:^Map, chunk:^Chunk, mesh:^Chunk_Mesh_Data, side:Model_Sides, copy_pass: ^sdl.GPUCopyPass){
-upload_chunk_side_to_gpu::proc(w_map:^Map, chunk_hd:Chunk_HD, mesh_hd:Chunk_Mesh_Data_HD, side:Model_Sides, copy_pass: ^sdl.GPUCopyPass){
-	chunk, chunk_ok := get_chunk(w_map,chunk_hd)
-	if !chunk_ok{log.log(.Error, "failed invalid chunk_hd(",chunk_hd,")") ;return}
-	atom.atomic_rw_mutex_lock(&chunk.data_rw_mutex)
-	defer atom.atomic_rw_mutex_unlock(&chunk.data_rw_mutex)
-	if chunk.retiring {
-		add_to_destroy_mesh_data_q(w_map,mesh_hd)
-		return
+// upload_chunk_side_to_gpu::proc(w_map:^Map, chunk_hd:Chunk_HD, mesh_hd:Chunk_Mesh_Data_HD, side:Model_Sides, copy_pass: ^sdl.GPUCopyPass){
+// 	chunk, chunk_ok := get_chunk(w_map,chunk_hd)
+// 	if !chunk_ok{log.log(.Error, "failed invalid chunk_hd(",chunk_hd,")") ;return}
+// 	atom.atomic_rw_mutex_lock(&chunk.data_rw_mutex)
+// 	defer atom.atomic_rw_mutex_unlock(&chunk.data_rw_mutex)
+// 	if chunk.retiring {
+// 		add_to_destroy_mesh_data_q(w_map,mesh_hd)
+// 		return
+// 	}
+// 
+// 	mesh,mesh_ok:=get_chunk_mesh_data(w_map,mesh_hd)
+// 	if !mesh_ok {log.log(.Warning,"no mesh data found",mesh_hd) ;return}
+// 
+// 	if mesh.face_count == 0{
+// 		chunk.mesh_gpu_ready_mask += {side}
+// 		add_to_destroy_mesh_data_q(w_map,mesh_hd)
+// 		return
+// 	}
+// 
+// 	gpu_data,gpu_data_ok:=hm.get(&w_map.gpu_mesh_data_hm,chunk.gpu_mesh_data_hd)
+// 	if !gpu_data_ok{
+// 		// err:runtime.Allocator_Error
+// 		gpu_data_hd,err:=hm.dynamic_add(&w_map.gpu_mesh_data_hm,GPU_Mesh_Data{})
+// 		if err != .None{log.log(.Warning,"bad aloc");return}
+// 		gpu_data,gpu_data_ok=hm.get(&w_map.gpu_mesh_data_hm,gpu_data_hd)
+// 		assert(gpu_data_ok," i do not know how this hapend problobly hm full or somthing stupid like that this hould never triger")
+// 		chunk.gpu_mesh_data_hd = gpu_data_hd
+// 	}else{
+// 		tg.free_list_free(&w_map.chunks_in_mesh,gpu_data.range_in_map_mesh[side])
+// 		// unload_mesh_data(w_map,chunk.gpu_mesh_data_hd)
+// 	}
+// 	gpu_data.visible = true
+// 
+// 	num_of_gpu_mesh_slots:=cast(u32)math.ceil(cast(f32)mesh.face_count/CHUNK_MAX_FACE_NUM)
+// 
+// 	range,ok:=tg.free_list_alloc(&w_map.chunks_in_mesh, num_of_gpu_mesh_slots)
+// 	if !ok{
+// 		log.log(.Error, "failed tg.free_list_alloc(&w_map.chunks_in_mesh) !ok mega mesh problobly full")
+// 		return
+// 	}
+// 	
+// 	if gpu_data.range_in_map_mesh[side].count < 0{
+// 		tg.free_list_free(&w_map.chunks_in_mesh,gpu_data.range_in_map_mesh[side])
+// 	}
+// 
+// 	gpu_data.range_in_map_mesh[side] = range
+// 	first_face:=cast(u32) range.start * CHUNK_MAX_FACE_NUM
+// 
+// 	upload_data_to_mesh_by_offset(w_map.map_mesh_hd,w_map.chunck_transfer_buffer,mesh.data[:mesh.face_count],first_face, copy_pass)
+// 	gpu_data.chunk_shader_data[side].pos = cast([4]i32)chunk.pos
+// 	gpu_data.chunk_shader_data[side].side = side
+// 
+// 	gpu_data.draw_cmd[side].num_vertices = cast(u32)mesh.face_count * 6
+// 	gpu_data.draw_cmd[side].first_vertex = first_face * 6
+// 	gpu_data.draw_cmd[side].num_instances = 1 
+// 	chunk.mesh_gpu_ready_mask += {side}
+// 
+// 	add_to_destroy_mesh_data_q(w_map,mesh_hd)
+// }
+
+upload_chunk_side_to_gpu::proc(
+    w_map:^Map,
+    chunk_hd:Chunk_HD,
+    mesh_hd:Chunk_Mesh_Data_HD,
+    side:Model_Sides,
+    copy_pass:^sdl.GPUCopyPass,
+){
+    chunk, chunk_ok := get_chunk(w_map,chunk_hd)
+    if !chunk_ok {
+        log.log(.Error,"failed invalid chunk_hd(",chunk_hd,")")
+        return
+    }
+
+    atom.atomic_rw_mutex_lock(&chunk.data_rw_mutex)
+    defer atom.atomic_rw_mutex_unlock(&chunk.data_rw_mutex)
+
+    if chunk.retiring {
+        chunk.mesh_q_state[side] = .usable
+        add_to_destroy_mesh_data_q(w_map,mesh_hd)
+        return
+    }
+
+    mesh,mesh_ok := get_chunk_mesh_data(w_map,mesh_hd)
+    if !mesh_ok {
+        chunk.mesh_q_state[side] = .usable
+        log.log(.Warning,"no mesh data found",mesh_hd)
+        return
+    }
+
+    // An empty replacement still has to replace the old draw command.
+    if mesh.face_count == 0 {
+        gpu_data,gpu_data_ok := hm.get(
+            &w_map.gpu_mesh_data_hm,
+            chunk.gpu_mesh_data_hd,
+        )
+
+        if gpu_data_ok {
+            old_range := gpu_data.range_in_map_mesh[side]
+
+            if old_range.count > 0 {
+                assert(
+                    gpu_data.pending_free_range[side].count == 0,
+                    "GPU mesh side already has a pending old range",
+                )
+
+                gpu_data.pending_free_range[side] = old_range
+            }
+
+            // Remove this side from the next draw snapshot.
+            gpu_data.range_in_map_mesh[side] = {}
+            gpu_data.draw_cmd[side] = {}
+            gpu_data.chunk_shader_data[side] = {}
+        }
+
+        chunk.mesh_q_state[side] = .usable
+        chunk.mesh_gpu_ready_mask += {side}
+
+        add_to_destroy_mesh_data_q(w_map,mesh_hd)
+        return
+    }
+
+    gpu_data,gpu_data_ok := hm.get(
+        &w_map.gpu_mesh_data_hm,
+        chunk.gpu_mesh_data_hd,
+    )
+
+    if !gpu_data_ok {
+        gpu_data_hd,err := hm.dynamic_add(
+            &w_map.gpu_mesh_data_hm,
+            GPU_Mesh_Data{},
+        )
+
+        if err != .None {
+            log.log(.Warning,"failed to allocate GPU_Mesh_Data")
+            chunk.mesh_q_state[side] = .usable
+            add_to_destroy_mesh_data_q(w_map,mesh_hd)
+            return
+        }
+
+        gpu_data,gpu_data_ok = hm.get(&w_map.gpu_mesh_data_hm,gpu_data_hd)
+        assert(gpu_data_ok)
+
+        chunk.gpu_mesh_data_hd = gpu_data_hd
+    }
+
+    num_of_gpu_mesh_slots :=
+        cast(u32)math.ceil(cast(f32)mesh.face_count/CHUNK_MAX_FACE_NUM)
+
+    // Allocate the replacement FIRST. Do not free the old range here.
+    new_range,ok := tg.free_list_alloc(
+        &w_map.chunks_in_mesh,
+        num_of_gpu_mesh_slots,
+    )
+// 
+//     if !ok {
+//         log.log(.Error,"failed tg.free_list_alloc(&w_map.chunks_in_mesh)")
+//         chunk.mesh_q_state[side] = .usable
+//         add_to_destroy_mesh_data_q(w_map,mesh_hd)
+//         return
+//     }
+
+	if !ok {
+	    log.log(.Warning,"GPU mesh allocation failed; retrying upload")
+	    // Keep the generated mesh data and leave mesh_q_state as .in_q.
+	    // The old GPU mesh remains visible.
+	    add_to_upload_mesh_data_q(w_map,chunk_hd,mesh_hd,side,)
+	    return
 	}
 
-	mesh,mesh_ok:=get_chunk_mesh_data(w_map,mesh_hd)
-	if !mesh_ok {log.log(.Warning,"no mesh data found",mesh_hd) ;return}
+    old_range := gpu_data.range_in_map_mesh[side]
 
-	if mesh.face_count == 0{
-		chunk.mesh_gpu_ready_mask += {side}
-		add_to_destroy_mesh_data_q(w_map,mesh_hd)
-		return
-	}
+    // Keep the old allocation until the new draw snapshot has been submitted
+    // and all GPU work using the old snapshot has finished.
+    if old_range.count > 0 {
+        assert(gpu_data.pending_free_range[side].count == 0,"GPU mesh side already has a pending old range",)
+        gpu_data.pending_free_range[side] = old_range
+    }
 
-	gpu_data,gpu_data_ok:=hm.get(&w_map.gpu_mesh_data_hm,chunk.gpu_mesh_data_hd)
-	if !gpu_data_ok{
-		// err:runtime.Allocator_Error
-		gpu_data_hd,err:=hm.dynamic_add(&w_map.gpu_mesh_data_hm,GPU_Mesh_Data{})
-		if err != .None{log.log(.Warning,"bad aloc");return}
-		gpu_data,gpu_data_ok=hm.get(&w_map.gpu_mesh_data_hm,gpu_data_hd)
-		assert(gpu_data_ok," i do not know how this hapend problobly hm full or somthing stupid like that this hould never triger")
-		chunk.gpu_mesh_data_hd = gpu_data_hd
-	}else{
-		tg.free_list_free(&w_map.chunks_in_mesh,gpu_data.range_in_map_mesh[side])
-		// unload_mesh_data(w_map,chunk.gpu_mesh_data_hd)
-	}
-	gpu_data.visible = true
+    // Publish the new range in the CPU-side GPU mesh data.
+    gpu_data.range_in_map_mesh[side] = new_range
+    gpu_data.visible = true
 
-	num_of_gpu_mesh_slots:=cast(u32)math.ceil(cast(f32)mesh.face_count/CHUNK_MAX_FACE_NUM)
+    first_face := cast(u32)new_range.start * CHUNK_MAX_FACE_NUM
 
-	range,ok:=tg.free_list_alloc(&w_map.chunks_in_mesh, num_of_gpu_mesh_slots)
-	if !ok{
-		log.log(.Error, "failed tg.free_list_alloc(&w_map.chunks_in_mesh) !ok mega mesh problobly full")
-		return
-	}
-	
-	if gpu_data.range_in_map_mesh[side].count < 0{
-		tg.free_list_free(&w_map.chunks_in_mesh,gpu_data.range_in_map_mesh[side])
-	}
+    upload_data_to_mesh_by_offset(w_map.map_mesh_hd,w_map.chunck_transfer_buffer,mesh.data[:mesh.face_count],first_face,copy_pass,)
 
-	gpu_data.range_in_map_mesh[side] = range
-	first_face:=cast(u32) range.start * CHUNK_MAX_FACE_NUM
+    gpu_data.chunk_shader_data[side].pos = cast([4]i32)chunk.pos
+    gpu_data.chunk_shader_data[side].side = side
 
-	upload_data_to_mesh_by_offset(w_map.map_mesh_hd,w_map.chunck_transfer_buffer,mesh.data[:mesh.face_count],first_face, copy_pass)
-	gpu_data.chunk_shader_data[side].pos = cast([4]i32)chunk.pos
-	gpu_data.chunk_shader_data[side].side = side
+    gpu_data.draw_cmd[side].num_vertices = cast(u32)mesh.face_count * 6
+    gpu_data.draw_cmd[side].first_vertex = first_face * 6
+    gpu_data.draw_cmd[side].num_instances = 1
 
-	gpu_data.draw_cmd[side].num_vertices = cast(u32)mesh.face_count * 6
-	gpu_data.draw_cmd[side].first_vertex = first_face * 6
-	gpu_data.draw_cmd[side].num_instances = 1 
-	chunk.mesh_gpu_ready_mask += {side}
+    // The new side is now uploaded and can be included in the next snapshot.
+    chunk.mesh_q_state[side] = .usable
+    chunk.mesh_gpu_ready_mask += {side}
 
-	add_to_destroy_mesh_data_q(w_map,mesh_hd)
+    add_to_destroy_mesh_data_q(w_map,mesh_hd)
 }
 
 upload_data_to_mesh_by_offset::proc(mesh_hd:tg.Mesh_Handle,transfer_buffer:^sdl.GPUTransferBuffer,vertices:$T/[]$E,offset:u32, copy_pass: ^sdl.GPUCopyPass){
@@ -4616,6 +5250,47 @@ upload_data_to_mesh_by_offset::proc(mesh_hd:tg.Mesh_Handle,transfer_buffer:^sdl.
 			cycle = false,
 		)
 	}
+}
+
+free_retired_gpu_mesh_ranges::proc(w_map:^Map)->(gpu_idle:bool){
+    has_pending := false
+
+    itor := hm.iterator_make(&w_map.gpu_mesh_data_hm)
+
+    for gpu_mesh,_ in hm.iterate(&itor) {
+        for range in gpu_mesh.pending_free_range {
+            if range.count > 0 {
+                has_pending = true
+                break
+            }
+        }
+
+        if has_pending {
+            break
+        }
+    }
+
+    if !has_pending {
+        return false
+    }
+
+    // Do not recycle old vertex-buffer ranges while an earlier draw
+    // command buffer can still reference them.
+    ok := sdl.WaitForGPUIdle(s.gpu_device)
+    assert(ok,"SDL WaitForGPUIdle Failed")
+
+    itor_2 := hm.iterator_make(&w_map.gpu_mesh_data_hm)
+
+    for gpu_mesh,_ in hm.iterate(&itor_2) {
+        for range,side in gpu_mesh.pending_free_range {
+            if range.count > 0 {
+                tg.free_list_free(&w_map.chunks_in_mesh,range)
+                gpu_mesh.pending_free_range[side] = {}
+            }
+        }
+    }
+
+    return true
 }
 
 unload_mesh_data::proc(w_map:^Map,gpu_mesh_hd:GPU_Mesh_Data_HD){
@@ -4776,25 +5451,62 @@ init_chunker_thread::proc(){
 	g.chunker_thread = thread.create_and_start(do_chunkering,self_cleanup = false)
 }
 
+// do_chunkering::proc(){
+// 	tg.name_thread("Chunkering")
+// 	tracking_allocator:mem.Tracking_Allocator
+// 	context.logger = tg.create_tg_console_logger(opt = {.Thread_Id,.Level,.Short_File_Path,.Line,.Procedure,.Terminal_Color})
+// 	context.allocator = tg.init_tracking_allocator(&tracking_allocator)
+// 	defer tg.end_tracking_allocator(&tracking_allocator)
+// 	log.log(.Info,"starting chunker thread")
+// 	log.log(.Info, "free GPU mesh space = ", tg.free_list_space_lef(&g.w_map.chunks_in_mesh))
+// 	for !s.app_should_close{
+// 		did_work:=manage_all_w_map_q(&g.w_map)
+// 		oild_did_work:=atom.atomic_load(&g.w_map.did_work)
+// 		if did_work && oild_did_work{
+// 			update_w_map_draw_cmds_buff(&g.w_map)
+// 		}
+// 		if did_work{
+// 			atom.atomic_store_explicit(&g.w_map.did_work, did_work, .Release)
+// 		}else{
+// 			time.sleep(1 * time.Millisecond/10)
+// 		}
+// 	}
+// 	log.log(.Info,"stopping chunker thread")
+// }
+
+
 do_chunkering::proc(){
-	tg.name_thread("Chunkering")
-	tracking_allocator:mem.Tracking_Allocator
-	context.logger = tg.create_tg_console_logger(opt = {.Thread_Id,.Level,.Short_File_Path,.Line,.Procedure,.Terminal_Color})
-	context.allocator = tg.init_tracking_allocator(&tracking_allocator)
-	defer tg.end_tracking_allocator(&tracking_allocator)
-	log.log(.Info,"starting chunker thread")
-	log.log(.Info, "free GPU mesh space = ", tg.free_list_space_lef(&g.w_map.chunks_in_mesh))
-	for !s.app_should_close{
-		did_work:=manage_all_w_map_q(&g.w_map)
-		oild_did_work:=atom.atomic_load(&g.w_map.did_work)
-		if did_work && oild_did_work{
-			update_w_map_draw_cmds_buff(&g.w_map)
-		}
-		if did_work{
-			atom.atomic_store_explicit(&g.w_map.did_work, did_work, .Release)
-		}else{
-			time.sleep(1 * time.Millisecond/10)
-		}
-	}
-	log.log(.Info,"stopping chunker thread")
+    tg.name_thread("Chunkering")
+
+    tracking_allocator:mem.Tracking_Allocator
+    context.logger = tg.create_tg_console_logger(opt = {.Thread_Id,.Level,.Short_File_Path,.Line,.Procedure,.Terminal_Color},)
+    context.allocator = tg.init_tracking_allocator(&tracking_allocator)
+    defer tg.end_tracking_allocator(&tracking_allocator)
+
+    log.log(.Info,"starting chunker thread")
+    log.log(.Info,"free GPU mesh space = ",tg.free_list_space_lef(&g.w_map.chunks_in_mesh))
+
+    for !s.app_should_close {
+        did_work := manage_all_w_map_q(&g.w_map)
+
+        // Publish the changed draw commands BEFORE allowing old chunks
+        // or old vertex ranges to be destroyed.
+        if did_work {
+            update_w_map_draw_cmds_buff(&g.w_map)
+        }
+        // Release ranges that belonged to replaced mesh sides.
+        // This waits for the GPU only if there are ranges to release.
+        gpu_idle := free_retired_gpu_mesh_ranges(&g.w_map)
+        // Destroy retired chunks only after the draw snapshot is published.
+        // Pass gpu_idle so we do not wait twice in the same update.
+        destroy_work := manage_destroy_chunk_q(&g.w_map,gpu_idle)
+        did_work = destroy_work || did_work
+        if did_work {
+            atom.atomic_store_explicit(&g.w_map.did_work,did_work,.Release,)
+        }else{
+            time.sleep(1 * time.Millisecond)
+        }
+    }
+
+    log.log(.Info,"stopping chunker thread")
 }
